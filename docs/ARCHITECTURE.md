@@ -30,7 +30,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`), what adapters share (`translate.ts`: Officer Records from registry rows, errors as connection-check statuses) and the factory (`registry.ts`) |
 | `src/search` | Search Filter declarations (`filters.ts`: one home per filter) and the query schemas and CLI search flags derived from them; the orchestrator; the provider fan-out (`fanout.ts`); what counts as an answer to a search (`answers.ts`); Result Set assembly (`assembly.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), the one Verification Status computation (`status.ts`), and the verification module (`verify.ts`): page Evidence, Background Claims and re-check merging for `verify_person` and seed-first runs |
-| `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
+| `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first), and the seed-first run (`seed-first.ts`): stages that take data and return data, with the warnings each raised |
 | `src/storage` | SQLite via better-sqlite3 |
 | `src/suppression` | The Suppression List: records a removal and decides whether an Officer Record, company officer or stored Person is suppressed. Every exit (people and company Result Sets, company profiles, verification, stored Result Sets) uses it |
 | `src/rendering` | Text for the terminal: People, Result Sets, companies, Provider Reports, verification results, provider and coverage tables. Reads core types and the application's result types only |
@@ -70,12 +70,14 @@ The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from i
 6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts, evidence and `corroboratingLineages` (same-name records at the same company that were not merged). Re-verification runs the same computation, so a stored status does not drop for lack of a re-check.
 7. **Assemble.** Every search, professional history and seed-first run ends in one call to Result Set assembly (`src/search/assembly.ts`), which takes data, not callbacks: the kind, query, Officer Records, companies, ProviderReports, warnings, pages read for Officer Records (by record id) and plain options. It applies the Suppression List and clusters once (hidden records still decide who is the same person, but never appear in a Person, so a Person keeps the Evidence and Background Claim from pages read for a record that is hidden). It then verifies against those pages, applies the industry criterion (recording the match on each Appointment), the appointment scope and `minimumStatus`, sorts by Verification Status rank and limits. Birth hints are stripped. It writes the warnings and stores the Result Set with an expiry date. No caller edits warnings or saves a Result Set itself.
 
-A **seed-first profile** ([ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md)) changes the start of this flow:
+A **seed-first profile** ([ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md), `src/profiles/seed-first.ts`) changes the start of this flow. It reads top-down as four stages, then hands off to assembly:
 
-1. Candidates come from Seed Sources (listing pages with CSS selectors) or from the agent.
-2. Each candidate is searched by name with the profile's roles. The per-candidate ProviderReports are merged into one per provider (counts summed, a failure kept).
-3. Each candidate's page is fetched and filed under the Officer Records found for that candidate. Assembly hands each Person the pages of its records to the verification module, the same one `verify_person` uses, which turns them into appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
-4. Assembly drops People whose registry companies fall outside the profile's industries (the industry criterion is passed as NAF codes).
+1. **Read Seed Sources.** Candidates come from Seed Sources (listing pages with CSS selectors) or from the agent.
+2. **Page.** One page of candidates is processed (`limit`, `page`).
+3. **Match.** Each candidate is searched by name with the profile's roles. The per-candidate ProviderReports are merged into one per provider (counts summed, a failure kept).
+4. **Read pages.** Each candidate's page is fetched (once per URL) and filed under the Officer Records found for that candidate. Assembly hands each Person the pages of its records to the verification module, the same one `verify_person` uses, which turns them into appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
+
+Assembly then drops People whose registry companies fall outside the profile's industries (the industry criterion is passed as NAF codes).
 
 ## Key decisions
 
