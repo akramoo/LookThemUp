@@ -15,7 +15,10 @@ describe('provider rate limits', () => {
     const started = Date.now();
     await Promise.all([1, 2, 3, 4].map(() => provider.checkConnection()));
     // 4 requests at 20 per second are spaced 50 ms apart: the last one starts 150 ms after the first.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(120);
+    // At the descriptor's 2 per second they would take 1.5 s, so the upper bound shows the override is in force.
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(120);
+    expect(elapsed).toBeLessThan(1000);
   });
 
   it('reports the descriptor limit when nothing overrides it', () => {

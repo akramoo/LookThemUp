@@ -32,7 +32,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: unknown;
-  /** Cache GET responses (never cached when credentials are in the URL). Default true for GET. */
+  /** Cache GET responses, keyed by URL alone, so credentials must travel in headers, never in the URL. Default true for GET. */
   cache?: boolean;
   /** Map provider-specific statuses to clearer errors. */
   classify?: (status: number, body: string) => LookThemUpError | undefined;
