@@ -1,0 +1,16 @@
+# Ordinary professional discovery: current CEOs / managing directors of tech companies in France.
+name: tech-ceos-france
+description: Current CEOs and managing directors of software, IT and telecom companies in France.
+geography:
+  countries: [FR]
+roles: [CEO, Managing Director]
+industries: [software, it services, telecommunications]
+providers: [recherche-entreprises, wikidata]
+limit: 25
+currentOnly: true
+companyStatus: active
+verification:
+  professional_position: required
+  source_attribution: required
+  cross_reference: true
+discovery: registry_first

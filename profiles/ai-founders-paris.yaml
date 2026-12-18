@@ -1,0 +1,14 @@
+# AI companies in Île-de-France and their leaders. "AI" has no registry code: matched by broad tech
+# codes + keywords in company names, and flagged as inferred.
+name: ai-founders-paris
+description: Leaders of AI companies in Île-de-France (industry match inferred from names).
+geography:
+  countries: [FR]
+  regions: [Île-de-France]
+roles: [Founder, CEO]
+industries: [artificial intelligence]
+limit: 25
+verification:
+  professional_position: required
+  source_attribution: required
+  cross_reference: true

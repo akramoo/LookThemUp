@@ -1,0 +1,59 @@
+# Arab CEOs, founders and business leaders in France, so that Arab students and professionals
+# in France can find role models and contacts.
+#
+# How it works (ADR-0001, ADR-0002):
+# - Discovery is seed-first: people come from public sources where THEY state their background
+#   (their own bio, an interview quoting them, voluntary membership of a public network).
+#   A name, nationality or birthplace is never used to decide anyone's background.
+# - Each candidate's job is then checked in official registries (Recherche d'entreprises / RNE).
+# - Religion is never recorded.
+# Add Seed Sources below (listing pages + CSS selectors), or let your agent pass candidates it
+# found by web search to run_research_profile.
+name: arab-business-leaders-france
+description: Arab CEOs, founders and executives in France (self-identified background, registry-verified position).
+geography:
+  countries: [France]
+roles: [CEO, Founder, Co-Founder, Managing Director, Executive]
+industries: [artificial intelligence, software, telecommunications, technology, engineering]
+providers: [recherche-entreprises, wikidata, inpi]
+languages: [fr, en, ar]
+limit: 50
+currentOnly: true
+companyStatus: active
+verification:
+  professional_position: required
+  source_attribution: required
+  cross_reference: true
+background:
+  criterion: Arab background (self-identified)
+  evidence: self_identification_only
+  # Reviewer hints only, never proof.
+  keywords:
+    - d'origine algérienne
+    - d'origine marocaine
+    - d'origine tunisienne
+    - d'origine libanaise
+    - d'origine syrienne
+    - d'origine égyptienne
+    - d'origine maghrébine
+    - origines maghrébines
+    - d'origine arabe
+    - franco-algérien
+    - franco-algérienne
+    - franco-marocain
+    - franco-marocaine
+    - franco-tunisien
+    - franco-tunisienne
+    - franco-libanais
+    - franco-libanaise
+    - Arab descent
+    - Arab heritage
+    - Arab-French
+    - عربي
+    - عربية
+discovery: seed_first
+seeds: []
+# Example seed (replace with a real public listing page you are allowed to read):
+#  - url: https://example.org/members
+#    kind: network_membership
+#    selectors: { item: ".member", name: ".member-name", company: ".member-company", role: ".member-role", link: "a" }
