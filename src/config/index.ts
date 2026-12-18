@@ -93,15 +93,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
   const inpiPass = env.INPI_PASSWORD?.trim();
   return {
     ...file,
-    dataDir: resolve(cwd, env.LOOKTHEMUP_DATA_DIR?.trim() || file.dataDir || join(homedir(), '.lookthemup')),
+    dataDir: resolve(cwd, expandHome(env.LOOKTHEMUP_DATA_DIR?.trim() || file.dataDir || join(homedir(), '.lookthemup'))),
     logLevel: (env.LOOKTHEMUP_LOG_LEVEL?.trim() as AppConfig['logLevel']) || file.logLevel || 'info',
     userAgent: env.LOOKTHEMUP_USER_AGENT?.trim() || file.userAgent || DEFAULT_UA,
     credentials: {
       inpi: inpiUser && inpiPass ? { username: inpiUser, password: inpiPass } : undefined,
       pappersApiKey: env.PAPPERS_API_KEY?.trim() || undefined,
     },
+    profilesDirs: file.profilesDirs.map((d) => resolve(cwd, expandHome(d))),
     configFile,
   };
+}
+
+function expandHome(p: string): string {
+  return p === '~' || p.startsWith('~/') || p.startsWith('~\\') ? join(homedir(), p.slice(1)) : p;
 }
 
 export function providerSettings(config: AppConfig, id: string): ProviderSettings {

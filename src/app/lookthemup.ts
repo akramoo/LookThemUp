@@ -190,9 +190,14 @@ export class LookThemUp {
     return this.deps.profiles.save(input);
   }
 
-  async runProfile(nameOrProfile: string | unknown, overrides: RunOverrides = {}): Promise<ResultSet> {
+  /** Runs a profile by name, an inline profile object, or (with no argument) the configured default profile. */
+  async runProfile(nameOrProfile?: string | unknown, overrides: RunOverrides = {}): Promise<ResultSet> {
     let profile: ResearchProfile;
-    if (typeof nameOrProfile === 'string') profile = this.deps.profiles.get(nameOrProfile);
+    if (nameOrProfile === undefined) {
+      const def = this.deps.config.defaults.profile;
+      if (!def) throw new LookThemUpError('INVALID_INPUT', 'No profile given and no defaults.profile configured.');
+      profile = this.deps.profiles.get(def);
+    } else if (typeof nameOrProfile === 'string') profile = this.deps.profiles.get(nameOrProfile);
     else {
       const v = this.validateProfile(nameOrProfile);
       if (!v.valid) throw new LookThemUpError('INVALID_INPUT', `Invalid profile: ${v.errors}`);

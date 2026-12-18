@@ -199,7 +199,7 @@ export function createMcpServer(app: LookThemUp): McpServer {
         '(name + sourceUrl + sourceKind) you found by web search; each is then checked in registries, and its page becomes evidence. ' +
         'Never infer background from names. Set confirmedSelfIdentification only after reading the page.',
       inputSchema: z.object({
-        profile: z.string().describe('Profile name'),
+        profile: z.string().optional().describe('Profile name (default: the configured default profile)'),
         candidates: z.array(SeedCandidate).max(100).optional(),
         limit: z.number().int().min(1).max(200).optional(),
         page: z.number().int().min(1).optional(),

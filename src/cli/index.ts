@@ -270,8 +270,8 @@ export function buildProgram(getApp: () => LookThemUp, io: CliIO = { out: (s) =>
       io.out(`Saved ${saved.profile.name} to ${saved.path}\n`);
     });
   profiles
-    .command('run <name>')
-    .description('Run a profile')
+    .command('run [name]')
+    .description('Run a profile (default: defaults.profile from the config)')
     .option('--candidates <file>', 'JSON file: [{ name, sourceUrl, sourceKind, company?, confirmedSelfIdentification? }]')
     .option('-l, --limit <n>', 'max people', int)
     .option('--page <n>', 'page', int)
