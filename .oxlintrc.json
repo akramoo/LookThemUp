@@ -225,6 +225,24 @@
     },
     {
       "files": [
+        "src/rendering/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|providers|verification|search|profiles|export|rendering|mcp|cli)/",
+                "message": "rendering reads core types and the application's result types, nothing else."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "src/mcp/**/*.ts",
         "src/cli/**/*.ts"
       ],
@@ -235,7 +253,7 @@
             "patterns": [
               {
                 "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|providers|verification|search|profiles|export)/",
-                "message": "CLI and MCP are thin interfaces: import only app and core."
+                "message": "CLI and MCP are thin interfaces: import only app, core and rendering."
               }
             ]
           }
