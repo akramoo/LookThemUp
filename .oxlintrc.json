@@ -1,0 +1,246 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "import",
+    "unicorn",
+    "vitest"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "node_modules/**",
+    ".github/**"
+  ],
+  "rules": {
+    "no-unused-vars": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**/*.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "warn",
+          {
+            "max": 300,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "max-lines-per-function": [
+          "warn",
+          {
+            "max": 60,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": [
+          "warn",
+          12
+        ],
+        "max-params": [
+          "warn",
+          4
+        ],
+        "max-depth": [
+          "warn",
+          4
+        ],
+        "max-classes-per-file": [
+          "error",
+          1
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/core/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|providers|verification|search|profiles|export|app|mcp|cli)/",
+                "message": "core depends on nothing else in src."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/config/**/*.ts",
+        "src/logging/**/*.ts",
+        "src/storage/**/*.ts",
+        "src/normalization/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|providers|verification|search|profiles|export|app|mcp|cli)/",
+                "message": "Foundation modules import only core."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/extraction/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|extraction|normalization|providers|verification|search|profiles|export|app|mcp|cli)/",
+                "message": "extraction imports only core, logging and storage."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/providers/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(verification|search|profiles|export|app|mcp|cli)/",
+                "message": "Providers are adapters: they never reach up into verification, search, profiles, export or the interfaces."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/verification/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|storage|providers|verification|search|profiles|export|app|mcp|cli)/",
+                "message": "verification depends only on core, normalization and extraction."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/search/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(extraction|search|profiles|export|app|mcp|cli)/",
+                "message": "search must not depend on profiles, export or the interfaces."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/profiles/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(profiles|export|app|mcp|cli)/",
+                "message": "Only the interfaces sit above app."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/export/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|verification|search|profiles|export|app|mcp|cli)/",
+                "message": "export formats results; it depends only on core and providers."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/app/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(mcp|cli)/",
+                "message": "app must not know about its interfaces."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/mcp/**/*.ts",
+        "src/cli/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "warn",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(config|logging|extraction|storage|normalization|providers|verification|search|profiles|export)/",
+                "message": "CLI and MCP are thin interfaces: import only app and core."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
     "typecheck": "tsc --noEmit",
-    "start": "node dist/bin.js"
+    "start": "node dist/bin.js",
+    "lint": "oxlint"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -39,6 +40,7 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
+    "oxlint": "^1.98.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
