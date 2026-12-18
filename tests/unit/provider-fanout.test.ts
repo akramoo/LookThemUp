@@ -90,6 +90,21 @@ describe('cross-referencing', () => {
     expect(inpi[0]!.notes.join(' ')).toMatch(/Cross-reference skipped.*INPI_USERNAME/);
   });
 
+  it('reports a requested Provider that does not cover the searched country', async () => {
+    const dz: Provider = { ...registry('dz-registry', false), descriptor: { ...registry('dz-registry', false).descriptor, countries: ['DZ'] } };
+    const base = registry('fr-xref', false);
+    const frXref: Provider = {
+      ...base,
+      descriptor: { ...base.descriptor, capabilities: { ...base.descriptor.capabilities, searchPeople: false, companyOfficers: true } },
+      officersForCompanies: async () => [],
+    };
+    const rs = await makeApp({ providers: [dz, frXref] }).searchPeople({ countries: ['DZ'], roles: ['CEO'], providers: ['dz-registry', 'fr-xref'] });
+    const report = rs.providerReports.filter((r) => r.provider === 'fr-xref');
+    expect(report).toHaveLength(1);
+    expect(report[0]).toMatchObject({ status: 'skipped' });
+    expect(report[0]!.notes.join(' ')).toContain('Cross-reference skipped: No coverage for DZ');
+  });
+
   it('keeps quiet about Providers nobody asked for', async () => {
     const rs = await makeApp({ fetch: fakeFetch(defaultRoutes()) }).searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
     expect(rs.providerReports.map((r) => r.provider)).toEqual(['recherche-entreprises']);
