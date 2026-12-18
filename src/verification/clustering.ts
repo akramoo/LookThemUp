@@ -6,7 +6,7 @@
  */
 import type { Appointment, CandidateMatch, Evidence, FieldConflict, OfficerRecord, Person } from '../core/domain.js';
 import { stableId } from '../core/ids.js';
-import { nameKey, nameSimilarity, normalizeName, sameName } from '../normalization/names.js';
+import { isSameName, normalizeName, possibleSamePerson } from '../normalization/names.js';
 import { bestStatus, computeStatus, REGISTRY_LINEAGES } from './status.js';
 
 export interface ClusterOptions {
@@ -64,7 +64,7 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
       for (let b = a + 1; b < idxs.length; b++) {
         const ra = recs[idxs[a]!]!;
         const rb = recs[idxs[b]!]!;
-        if (sameName(ra.fullName, rb.fullName) || nameKey(ra.fullName) === nameKey(rb.fullName)) {
+        if (isSameName(ra.fullName, rb.fullName)) {
           const provs = [...new Set([ra.provenance.provider, rb.provenance.provider])].join(' & ');
           uf.union(idxs[a]!, idxs[b]!, `same name + same birth month/year per ${provs}`);
         }
@@ -107,16 +107,16 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
     for (let b = a + 1; b < people.length; b++) {
       const pa = people[a]!;
       const pb = people[b]!;
-      const sim = nameSimilarity(pa.fullName, pb.fullName);
-      const same = sameName(pa.fullName, pb.fullName) || sim.exact;
-      if (!same && sim.score < 0.88) continue;
+      const match = possibleSamePerson(pa.fullName, pb.fullName);
+      if (!match) continue;
+      const same = match.kind === 'same-name';
       if (pa._birth && pb._birth && pa._birth !== pb._birth) continue; // documented different people
       const sharedCompanies = pa._records.map(companyKey).filter((k) => pb._records.some((r) => companyKey(r) === k));
       let reason: string;
       if (same && sharedCompanies.length) reason = 'same name at the same company, but no strong identifier (no shared person id or birth month/year)';
       else if (same) reason = 'same name, but no strong identifier';
-      else reason = `similar name (score ${sim.score.toFixed(2)}${sim.skeletonEqual ? ', same transliteration skeleton' : ''}), no strong identifier`;
-      const score = Number((same ? (sharedCompanies.length ? 0.9 : 0.75) : sim.score * 0.7).toFixed(2));
+      else reason = `similar name (score ${match.score.toFixed(2)}${match.skeletonEqual ? ', same transliteration skeleton' : ''}), no strong identifier`;
+      const score = Number((same ? (sharedCompanies.length ? 0.9 : 0.75) : match.score * 0.7).toFixed(2));
       pa.candidateMatches.push({ personId: pb.id, fullName: pb.fullName, score, reason } satisfies CandidateMatch);
       pb.candidateMatches.push({ personId: pa.id, fullName: pa.fullName, score, reason });
     }

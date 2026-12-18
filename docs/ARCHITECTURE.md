@@ -26,7 +26,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/config` | Environment variables (+ `.env`) and an optional YAML config, validated with Zod |
 | `src/logging` | Pino logger, always on stderr (stdout is the MCP channel) |
 | `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
-| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
+| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
 | `src/search` | Query schemas shared by CLI and MCP; the orchestrator |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |

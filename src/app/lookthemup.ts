@@ -11,7 +11,7 @@ import type { WebFetcher } from '../extraction/web.js';
 import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
-import { nameKey, nameSimilarity, normalizeName, sameName } from '../normalization/names.js';
+import { isSameCompany, isSameName, isSamePersonName, nameKey } from '../normalization/names.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
@@ -230,7 +230,7 @@ export class LookThemUp {
     const otherAppointments: Array<{ fullName: string; role: string; company: string; provider: string; sourceUrl?: string; note: string }> = [];
     for (const appt of person.appointments) {
       const key = companyKey({ company: appt.company });
-      const matching = records.filter((r) => companyKey(r) === key && (sameName(r.fullName, person.fullName) || nameSimilarity(r.fullName, person.fullName).score >= 0.92));
+      const matching = records.filter((r) => companyKey(r) === key && isSamePersonName(r.fullName, person.fullName));
       for (const m of matching) {
         if (!appt.sources.some((s) => s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl)) appt.sources.push(m.provenance);
         else appt.sources = appt.sources.map((s) => (s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl ? m.provenance : s));
@@ -335,10 +335,10 @@ export class LookThemUp {
     for (const rs of this.deps.storage.allResultSets()) {
       const before = rs.people.length;
       rs.people = rs.people.filter(
-        (p) => !(p.sourcedNames.some((n) => nameKey(n) === key || sameName(n, input.name)) && (!input.company || p.appointments.some((a) => companyMatches(a.company, input.company!)))),
+        (p) => !(p.sourcedNames.some((n) => isSameName(n, input.name)) && (!input.company || p.appointments.some((a) => companyMatches(a.company, input.company!)))),
       );
       for (const c of rs.companies) {
-        c.officers = c.officers.filter((o) => !(nameKey(o.fullName) === key || sameName(o.fullName, input.name)));
+        c.officers = c.officers.filter((o) => !isSameName(o.fullName, input.name));
       }
       removed += before - rs.people.length;
       this.deps.storage.saveResultSet(rs);
@@ -368,7 +368,7 @@ export class LookThemUp {
 function companyMatches(c: { name: string; registrationNumber?: string }, q: string): boolean {
   const qq = q.replace(/\s/g, '');
   if (/^\d{9}/.test(qq)) return c.registrationNumber === qq.slice(0, 9);
-  return normalizeName(c.name).includes(normalizeName(q)) || nameSimilarity(c.name, q).score >= 0.85;
+  return isSameCompany(c.name, q);
 }
 
 function safe<T>(f: () => T): T | undefined {

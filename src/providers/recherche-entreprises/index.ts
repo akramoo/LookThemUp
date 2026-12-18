@@ -7,7 +7,7 @@ import type { Company, OfficerRecord } from '../../core/domain.js';
 import { LookThemUpError } from '../../core/errors.js';
 import { nowIso, stableId } from '../../core/ids.js';
 import type { HttpClient } from '../../extraction/http.js';
-import { nameSimilarity } from '../../normalization/names.js';
+import { isSamePersonName, isSearchNameHit } from '../../normalization/names.js';
 import { categorizeRoleLabel } from '../../normalization/roles.js';
 import type {
   ConnectionCheck,
@@ -146,7 +146,7 @@ export class RechercheEntreprisesProvider implements Provider {
     const accept = (o: OfficerRecord) => {
       if (o.personKind !== 'natural') return false;
       if (want.size && !want.has(o.roleCategory)) return false;
-      if (q.name && !q.nameVariants.some((v) => nameSimilarity(v, o.fullName).score >= 0.88)) return false;
+      if (q.name && !isSearchNameHit(q.nameVariants, o.fullName)) return false;
       return true;
     };
 
@@ -235,7 +235,7 @@ export class RechercheEntreprisesProvider implements Provider {
       this.toOfficers(r).filter(
         (o) =>
           o.personKind === 'natural' &&
-          nameSimilarity(p.fullName, o.fullName).score >= 0.9 &&
+          isSamePersonName(p.fullName, o.fullName) &&
           (!p.birthYearMonth || o.hints?.birthYearMonth === p.birthYearMonth),
       ),
     );

@@ -6,7 +6,7 @@
 import type { CompanyRef, OfficerRecord, RoleCategory } from '../../core/domain.js';
 import { nowIso, stableId } from '../../core/ids.js';
 import type { HttpClient } from '../../extraction/http.js';
-import { nameSimilarity } from '../../normalization/names.js';
+import { isSamePersonName, isSearchNameHit } from '../../normalization/names.js';
 import { errorToCheck } from '../recherche-entreprises/index.js';
 import type { ConnectionCheck, NormalizedPeopleQuery, PersonLookup, Provider, ProviderContext, ProviderDescriptor, ProviderPage } from '../types.js';
 
@@ -90,7 +90,7 @@ export class WikidataProvider implements Provider {
       if (rows.length >= perRelation) hasMore = true;
       records.push(...(await this.enrich(rel, rows)));
     }
-    const filtered = q.name ? records.filter((r) => q.nameVariants.some((v) => nameSimilarity(v, r.fullName).score >= 0.85)) : records;
+    const filtered = q.name ? records.filter((r) => isSearchNameHit(q.nameVariants, r.fullName)) : records;
     notes.push('Wikidata covers notable companies only.');
     return { items: filtered.slice(0, q.limit), hasMore, notes };
   }
@@ -105,7 +105,7 @@ export class WikidataProvider implements Provider {
       out.push(...(await this.enrich(rel, rows)));
     }
     return out.filter(
-      (r) => nameSimilarity(p.fullName, r.fullName).score >= 0.9 && (!p.birthYearMonth || !r.hints?.birthYearMonth || r.hints.birthYearMonth === p.birthYearMonth),
+      (r) => isSamePersonName(p.fullName, r.fullName) && (!p.birthYearMonth || !r.hints?.birthYearMonth || r.hints.birthYearMonth === p.birthYearMonth),
     );
   }
 
