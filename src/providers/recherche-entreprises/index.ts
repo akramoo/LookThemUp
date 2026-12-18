@@ -12,7 +12,6 @@ import type {
   NormalizedPeopleQuery,
   PersonLookup,
   Provider,
-  ProviderContext,
   ProviderDescriptor,
   ProviderPage,
 } from '../types.js';
@@ -28,7 +27,6 @@ export const RECHERCHE_ENTREPRISES_DESCRIPTOR: ProviderDescriptor = {
   lineages: ['sirene', 'rne'],
   countries: ['FR'],
   auth: { kind: 'none', envVars: [], notes: 'Open access, no account or key.' },
-  capabilities: { searchCompanies: true, getCompany: true, searchPeople: true, personAppointments: true, appointmentDates: false },
   supportedFilters: {
     people: ['name', 'roles', 'company', 'registrationNumber', 'countries', 'regions', 'departements', 'postalCodes', 'industries', 'keywords', 'companyStatus', 'currentOnly', 'companySize'],
     companies: ['name', 'registrationNumber', 'countries', 'regions', 'departements', 'postalCodes', 'industries', 'keywords', 'status', 'companySize'],
@@ -58,11 +56,11 @@ export class RechercheEntreprisesProvider implements Provider {
     return true;
   }
 
-  checkConnection(_ctx: ProviderContext): Promise<ConnectionCheck> {
+  checkConnection(): Promise<ConnectionCheck> {
     return probeConnection(() => this.http.getJson<ReResponse>(`${BASE}/search?q=la%20poste&per_page=1`, { cache: false }), 'Reachable (no authentication required).');
   }
 
-  async searchCompanies(q: NormalizedCompanyQuery, _ctx: ProviderContext): Promise<ProviderPage<Company>> {
+  async searchCompanies(q: NormalizedCompanyQuery): Promise<ProviderPage<Company>> {
     const notes: string[] = [];
     const companies = new Map<string, Company>();
     let hasMore = false;
@@ -80,7 +78,7 @@ export class RechercheEntreprisesProvider implements Provider {
     return { items: [...companies.values()].slice(0, q.limit), hasMore, total, notes };
   }
 
-  async getCompany(registrationNumber: string, _ctx: ProviderContext): Promise<Company | null> {
+  async getCompany(registrationNumber: string): Promise<Company | null> {
     const siren = requireSiren(registrationNumber, PROVIDER_ID);
     const res = await this.http.getJson<ReResponse>(`${BASE}/search?q=${siren}&per_page=1`);
     const hit = res.results.find((r) => r.siren === siren);
@@ -92,7 +90,7 @@ export class RechercheEntreprisesProvider implements Provider {
    * matched come with it, and the fan-out keeps those that answer the search. Each request reads
    * `maxPages` pages of companies, from the page the caller asked for.
    */
-  async searchPeople(q: NormalizedPeopleQuery, _ctx: ProviderContext): Promise<ProviderPage<OfficerRecord>> {
+  async searchPeople(q: NormalizedPeopleQuery): Promise<ProviderPage<OfficerRecord>> {
     const { requests, notes } = peopleRequests(q);
     if (q.roleCategories.includes('founder')) notes.push('Founder status is not recorded in French registries; founders can only be confirmed from other sources. Registry results list CEOs/managers instead.');
     const records = new Map<string, OfficerRecord>();
@@ -121,7 +119,7 @@ export class RechercheEntreprisesProvider implements Provider {
   }
 
   /** Every officer row under this name; the fan-out keeps the looked-up person's. The birth month only narrows the request. */
-  async getPersonAppointments(p: PersonLookup, _ctx: ProviderContext): Promise<OfficerRecord[]> {
+  async getPersonAppointments(p: PersonLookup): Promise<OfficerRecord[]> {
     const params = personParams(p.fullName, p.birthYearMonth);
     params.set('per_page', String(PER_PAGE));
     const res = await this.http.getJson<ReResponse>(`${BASE}/search?${params}`);

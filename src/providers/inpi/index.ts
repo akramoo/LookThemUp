@@ -10,7 +10,7 @@ import { LookThemUpError } from '../../core/errors.js';
 import { classifyStatus, type HttpClient } from '../../extraction/http.js';
 import { sirensOf } from '../../normalization/registration.js';
 import { probeConnection, requireSiren } from '../translate.js';
-import type { ConnectionCheck, NormalizedCompanyQuery, Provider, ProviderContext, ProviderDescriptor, ProviderPage } from '../types.js';
+import type { ConnectionCheck, NormalizedCompanyQuery, Provider, ProviderDescriptor, ProviderPage } from '../types.js';
 import { PROVIDER_ID, toCompany, type InpiCompany, type RoleCodes } from './mapping.js';
 
 const BASE = 'https://registre-national-entreprises.inpi.fr';
@@ -28,7 +28,6 @@ const INPI_DESCRIPTOR: ProviderDescriptor = {
     signupUrl: 'https://data.inpi.fr',
     notes: 'Create a data.inpi.fr account, then request API access under "Mes accès API / SFTP". Username = account email.',
   },
-  capabilities: { searchCompanies: true, getCompany: true, searchPeople: false, personAppointments: false, appointmentDates: true, companyOfficers: true },
   supportedFilters: { people: [], companies: ['name', 'registrationNumber', 'countries', 'postalCodes'] },
   dataFields: ['siren', 'name', 'officers(name, role code, effective date)'],
   rateLimit: { requestsPerSecond: 2, concurrency: 2, notes: 'Daily quotas per user (HTTP 429 when exceeded); exact figures unverified.' },
@@ -58,7 +57,7 @@ export class InpiProvider implements Provider {
     return !!this.credentials;
   }
 
-  async checkConnection(_ctx: ProviderContext): Promise<ConnectionCheck> {
+  async checkConnection(): Promise<ConnectionCheck> {
     if (!this.credentials) {
       return {
         ok: false,
@@ -73,7 +72,7 @@ export class InpiProvider implements Provider {
     }, 'Logged in to the RNE API.');
   }
 
-  async searchCompanies(q: NormalizedCompanyQuery, _ctx: ProviderContext): Promise<ProviderPage<Company>> {
+  async searchCompanies(q: NormalizedCompanyQuery): Promise<ProviderPage<Company>> {
     const p = new URLSearchParams();
     if (q.registrationNumber) p.append('siren[]', requireSiren(q.registrationNumber, PROVIDER_ID));
     if (q.name) p.set('companyName', q.name);
@@ -85,7 +84,7 @@ export class InpiProvider implements Provider {
     return { items, hasMore: rows.length >= Math.min(100, q.limit), notes: [] };
   }
 
-  async getCompany(registrationNumber: string, _ctx: ProviderContext): Promise<Company | null> {
+  async getCompany(registrationNumber: string): Promise<Company | null> {
     const siren = requireSiren(registrationNumber, PROVIDER_ID);
     try {
       return toCompany(await this.authed<InpiCompany>(`${BASE}/api/companies/${siren}`), this.roleCodes);
@@ -96,10 +95,10 @@ export class InpiProvider implements Provider {
   }
 
   /** Officers of already-found companies, to add appointment start dates. A role code missing from data/inpi-role-codes.yaml stays unlabelled. */
-  async officersForCompanies(companies: CompanyRef[], ctx: ProviderContext): Promise<OfficerRecord[]> {
+  async officersForCompanies(companies: CompanyRef[]): Promise<OfficerRecord[]> {
     const out: OfficerRecord[] = [];
     for (const siren of sirensOf(companies).slice(0, 20)) {
-      const c = await this.getCompany(siren, ctx);
+      const c = await this.getCompany(siren);
       if (c) out.push(...c.officers);
     }
     return out;

@@ -42,7 +42,3 @@ export function resolveIndustry(input: string): IndustryResolution {
 export function resolveIndustries(inputs: string[] = []): IndustryResolution[] {
   return inputs.map(resolveIndustry);
 }
-
-export function listIndustryAliases(): Array<{ id: string; names: string[]; naf: string[]; keywords: string[] }> {
-  return Object.entries(aliases().aliases).map(([id, a]) => ({ id, names: a.names, naf: a.naf, keywords: a.keywords ?? [] }));
-}

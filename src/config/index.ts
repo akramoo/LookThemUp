@@ -53,7 +53,6 @@ export interface AppConfig extends FileConfig {
   userAgent: string;
   credentials: {
     inpi?: { username: string; password: string };
-    pappersApiKey?: string;
   };
   configFile?: string;
 }
@@ -98,7 +97,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     userAgent: env.LOOKTHEMUP_USER_AGENT?.trim() || file.userAgent || DEFAULT_UA,
     credentials: {
       inpi: inpiUser && inpiPass ? { username: inpiUser, password: inpiPass } : undefined,
-      pappersApiKey: env.PAPPERS_API_KEY?.trim() || undefined,
     },
     profilesDirs: file.profilesDirs.map((d) => resolve(cwd, expandHome(d))),
     configFile,

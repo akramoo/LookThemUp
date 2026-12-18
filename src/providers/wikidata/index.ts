@@ -9,7 +9,7 @@ import type { HttpClient } from '../../extraction/http.js';
 import { sirensOf } from '../../normalization/registration.js';
 import { probeConnection } from '../translate.js';
 import { qid, RELATIONS, toOfficer, type Binding, type Relation } from './mapping.js';
-import type { ConnectionCheck, NormalizedPeopleQuery, PersonLookup, Provider, ProviderContext, ProviderDescriptor, ProviderPage } from '../types.js';
+import type { ConnectionCheck, NormalizedPeopleQuery, PersonLookup, Provider, ProviderDescriptor, ProviderPage } from '../types.js';
 
 const SPARQL = 'https://query.wikidata.org/sparql';
 const API = 'https://www.wikidata.org/w/api.php';
@@ -22,7 +22,6 @@ const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
   lineages: ['wikidata'],
   countries: ['*'],
   auth: { kind: 'none', envVars: [], notes: 'No key. Set LOOKTHEMUP_USER_AGENT to a contact string per the Wikimedia User-Agent policy.' },
-  capabilities: { searchCompanies: false, getCompany: false, searchPeople: true, personAppointments: true, appointmentDates: true, companyOfficers: true },
   supportedFilters: { people: ['name', 'roles', 'countries', 'currentOnly'], companies: [] },
   dataFields: ['person QID', 'name', 'role (CEO/founder/chair)', 'start/end dates', 'company', 'company SIREN (P1616)'],
   rateLimit: { requestsPerSecond: 2, concurrency: 2, notes: '60 s processing per 60 s per client; 5 parallel queries per IP; 429 with Retry-After.' },
@@ -46,11 +45,11 @@ export class WikidataProvider implements Provider {
     return true;
   }
 
-  checkConnection(_ctx: ProviderContext): Promise<ConnectionCheck> {
+  checkConnection(): Promise<ConnectionCheck> {
     return probeConnection(() => this.sparql('SELECT ?c WHERE { ?c wdt:P297 "FR" }', false), 'Query service reachable.');
   }
 
-  async searchPeople(q: NormalizedPeopleQuery, _ctx: ProviderContext): Promise<ProviderPage<OfficerRecord>> {
+  async searchPeople(q: NormalizedPeopleQuery): Promise<ProviderPage<OfficerRecord>> {
     const notes: string[] = [];
     const relations = q.roleCategories.length ? RELATIONS.filter((r) => q.roleCategories.includes(r.category)) : RELATIONS;
     if (!relations.length) return { items: [], hasMore: false, notes: ['Wikidata only records CEOs, founders and chairpersons.'] };
@@ -77,7 +76,7 @@ export class WikidataProvider implements Provider {
   }
 
   /** Every role the entities named like this hold; the fan-out keeps the looked-up person's. */
-  async getPersonAppointments(p: PersonLookup, _ctx: ProviderContext): Promise<OfficerRecord[]> {
+  async getPersonAppointments(p: PersonLookup): Promise<OfficerRecord[]> {
     const ids = await this.searchEntities(p.fullName);
     if (!ids.length) return [];
     const personFilter = `VALUES ?person { ${ids.map((i) => `wd:${i}`).join(' ')} }`;
@@ -90,7 +89,7 @@ export class WikidataProvider implements Provider {
   }
 
   /** CEOs/founders/chairs of the given French companies, looked up by SIREN (P1616). */
-  async officersForCompanies(companies: CompanyRef[], _ctx: ProviderContext): Promise<OfficerRecord[]> {
+  async officersForCompanies(companies: CompanyRef[]): Promise<OfficerRecord[]> {
     const sirens = sirensOf(companies);
     if (!sirens.length) return [];
     const out: OfficerRecord[] = [];

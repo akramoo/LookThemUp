@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import { SourceKind, type OfficerRecord, type ProviderReport, type ResultSet } from '../core/domain.js';
-import { LookThemUpError, toStructuredError } from '../core/errors.js';
+import { toStructuredError } from '../core/errors.js';
 import { nowIso, stableId } from '../core/ids.js';
 import { extractListing, type FetchedPage, type WebFetcher } from '../extraction/web.js';
 import { resolveIndustries } from '../normalization/industries.js';
@@ -206,9 +206,4 @@ function candidateRecord(c: SeedCandidate): OfficerRecord {
     current: null,
     provenance: { provider: 'seed', lineage: webLineage({ finalUrl: c.sourceUrl }), sourceUrl: c.sourceUrl, retrievedAt: nowIso() },
   };
-}
-
-export function assertProfile<T>(v: T | undefined, name: string): T {
-  if (!v) throw new LookThemUpError('NOT_FOUND', `Profile ${name} not found`);
-  return v;
 }

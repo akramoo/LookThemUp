@@ -112,6 +112,21 @@ describe('MCP server', () => {
     expect(dz.structuredContent!.data[0].note).toMatch(/No national registry adapter/);
     const list = await call(client, 'list_providers');
     expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'inpi')).toMatchObject({ configured: false, integrationStatus: 'documentation-verified' });
+    // Capabilities are the optional operations a Provider implements, under the method names.
+    expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'inpi').capabilities).toEqual({
+      searchCompanies: true,
+      getCompany: true,
+      searchPeople: false,
+      getPersonAppointments: false,
+      officersForCompanies: true,
+    });
+    expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'wikidata').capabilities).toEqual({
+      searchCompanies: false,
+      getCompany: false,
+      searchPeople: true,
+      getPersonAppointments: true,
+      officersForCompanies: true,
+    });
     const status = await call(client, 'check_provider_status', { providers: ['inpi'] });
     expect(status.structuredContent!.data[0]).toMatchObject({ provider: 'inpi', status: 'not_configured' });
   });
