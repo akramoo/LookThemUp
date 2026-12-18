@@ -38,6 +38,8 @@ describe('Research Profile validation', () => {
   });
 });
 
+const member = (name: string) => ({ name, sourceUrl: 'https://members.example.test/p/karim', sourceKind: 'network_membership' as const });
+
 describe('Research Profile execution', () => {
   it('registry_first profile runs a filtered search with the profile’s verification level', async () => {
     const rs = await makeApp({ fetch: fakeFetch(defaultRoutes()) }).runProfile('tech-ceos-france');
@@ -133,6 +135,50 @@ describe('Research Profile execution', () => {
     expect(rs.people.map((p) => p.appointments.map((a) => [a.company.name, a.industryMatch]))).toEqual([[['AUTRE SOCIETE', 'registry_code']]]);
     expect(rs.excludedCount).toBe(1); // the namesake born in 1980 works in software and telecom only
     expect(rs.warnings.join(' ')).toMatch(/outside the profile industries/);
+  });
+
+  describe('seed-first stages', () => {
+    const networkProfile = {
+      name: 'network-stages',
+      geography: { countries: ['FR'] },
+      roles: ['CEO'],
+      background: { criterion: 'Test background', keywords: ['algérienne'] },
+      discovery: 'seed_first',
+    };
+
+    it('pages the candidates and says which page was processed', async () => {
+      const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+      const rs = await app.runProfile(networkProfile, { limit: 1, page: 2, candidates: [member('Nadia Inconnue'), member('Karim Exemple'), member('Omar Inconnu')] });
+      expect(rs.warnings).toContain('Processing 1 of 3 candidates (page 2).');
+      expect(rs.people.length).toBeGreaterThan(0);
+      expect(rs.people.every((p) => p.fullName === 'Karim Exemple')).toBe(true); // only the second candidate is on page 2
+    });
+
+    it('asks for selectors when a Seed Source has none, and says when selectors match nothing', async () => {
+      const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+      const rs = await app.runProfile({
+        ...networkProfile,
+        seeds: [
+          { url: 'https://members.example.test/p/karim', kind: 'network_membership' },
+          { url: 'https://members.example.test/p/karim', kind: 'network_membership', selectors: { item: 'li.none', name: '.n' } },
+        ],
+      });
+      const text = rs.warnings.join('\n');
+      expect(text).toMatch(/has no selectors: read it and pass the people it names as candidates/);
+      expect(text).toMatch(/selectors matched nothing/);
+      expect(text).toMatch(/public sources where they describe themselves/);
+    });
+
+    it('reads a page shared by several candidates once, and reports an unreadable page without losing the candidate', async () => {
+      const fetch = fakeFetch(defaultRoutes());
+      const app = makeApp({ fetch });
+      const rs = await app.runProfile(networkProfile, {
+        candidates: [member('Karim Exemple'), member('Karim Exemple'), { ...member('Karim Exemple'), sourceUrl: 'https://news.example.test/private/page' }],
+      });
+      expect(fetch.calls.filter((u) => u.includes('members.example.test/p/karim'))).toHaveLength(1);
+      expect(rs.warnings.join(' ')).toMatch(/Could not read https:\/\/news\.example\.test\/private\/page/);
+      expect(rs.people.length).toBeGreaterThan(0);
+    });
   });
 
   it('honours robots.txt for seed pages', async () => {
