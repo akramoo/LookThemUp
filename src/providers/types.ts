@@ -127,9 +127,11 @@ export interface Provider {
   officersForCompanies?(companies: CompanyRef[]): Promise<OfficerRecord[]>;
 }
 
-/** The operations a Provider may implement. Whether it can do one is whether it has the method of that name. */
-const OPERATIONS = ['searchCompanies', 'getCompany', 'searchPeople', 'getPersonAppointments', 'officersForCompanies'] as const;
-export type ProviderOperation = (typeof OPERATIONS)[number];
+/** The operations a Provider may implement: its optional methods. Whether it can do one is whether it has the method. */
+export type ProviderOperation = { [K in keyof Provider]-?: undefined extends Provider[K] ? K : never }[keyof Provider];
+
+/** Lists every operation. The type makes a new optional method on `Provider` a compile error until it is listed here. */
+const OPERATIONS: Record<ProviderOperation, true> = { searchCompanies: true, getCompany: true, searchPeople: true, getPersonAppointments: true, officersForCompanies: true };
 
 /** Whether the Provider implements an operation. The single answer, for selection and for coverage reports alike. */
 export function supports(p: Provider, op: ProviderOperation): boolean {
@@ -137,7 +139,7 @@ export function supports(p: Provider, op: ProviderOperation): boolean {
 }
 
 export function capabilitiesOf(p: Provider): Record<ProviderOperation, boolean> {
-  return Object.fromEntries(OPERATIONS.map((op) => [op, supports(p, op)])) as Record<ProviderOperation, boolean>;
+  return Object.fromEntries(Object.keys(OPERATIONS).map((op) => [op, supports(p, op as ProviderOperation)])) as Record<ProviderOperation, boolean>;
 }
 
 export function unsupportedFilters<F extends string>(requested: F[], supported: F[]): F[] {
