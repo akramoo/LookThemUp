@@ -29,7 +29,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
 | `src/search` | Query schemas shared by CLI and MCP; the orchestrator; the provider fan-out (`fanout.ts`) |
-| `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |
+| `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), the one Verification Status computation (`status.ts`), and the verification module (`verify.ts`): page Evidence, Background Claims and re-check merging for `verify_person` and seed-first runs |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
 | `src/suppression` | The Suppression List: records a removal and decides whether an Officer Record, company officer or stored Person is suppressed. Every exit (people and company Result Sets, company profiles, verification, stored Result Sets) uses it |
@@ -63,14 +63,14 @@ The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from i
 3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue. This holds for every operation, not only people search.
 4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked, through the same fan-out, about the companies already found. Their records corroborate existing people and never add new ones. A provider the caller named but that cannot cross-reference is reported as skipped, with the reason.
 5. **Cluster.** Records are linked only on a strong identifier. Each Person's appointments group by company and Role Category. Disagreeing fields become `conflicts`. Similar names become `candidateMatches`.
-6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts and evidence.
+6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts, evidence and `corroboratingLineages` (same-name records at the same company that were not merged). Re-verification runs the same computation, so a stored status does not drop for lack of a re-check.
 7. **Finish.** The Suppression List is applied, then the optional `minimumStatus` filter, then sorting and the limit. Birth hints are stripped. The Result Set is stored with an expiry date.
 
 A **seed-first profile** ([ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md)) changes the start of this flow:
 
 1. Candidates come from Seed Sources (listing pages with CSS selectors) or from the agent.
 2. Each candidate is searched by name with the profile's roles. The per-candidate ProviderReports are merged into one per provider (counts summed, a failure kept).
-3. Each candidate's page is fetched. It becomes appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
+3. Each candidate's page is fetched. The verification module, the same one `verify_person` uses, turns it into appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
 4. People whose registry companies fall outside the profile's industries are dropped.
 
 ## Key decisions
