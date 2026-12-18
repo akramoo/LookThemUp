@@ -8,7 +8,6 @@ import { LookThemUpError } from '../core/errors.js';
 import type { AppConfig } from '../config/index.js';
 import type { WebFetcher } from '../extraction/web.js';
 import { toCsv, toJson } from '../export/index.js';
-import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { companyMatches } from '../normalization/names.js';
 import { isExecutiveRole } from '../normalization/roles.js';
@@ -19,6 +18,7 @@ import { requireProfile, type ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
 import { effectiveRateLimit } from '../providers/registry.js';
 import { capabilitiesOf, type Provider } from '../providers/types.js';
+import type { ResultSetAssembler } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
@@ -35,22 +35,22 @@ export const VerifySource = z.object({
 });
 export type VerifySource = z.infer<typeof VerifySource>;
 
-export interface LookThemUpDeps {
+interface LookThemUpDeps {
   config: AppConfig;
   storage: Storage;
   providers: Provider[];
   orchestrator: Orchestrator;
+  assembler: ResultSetAssembler;
   suppression: SuppressionList;
   profiles: ProfileStore;
   web: WebFetcher;
-  logger: Logger;
 }
 
 export class LookThemUp {
-  readonly executor: ProfileExecutor;
+  private readonly executor: ProfileExecutor;
 
-  constructor(readonly deps: LookThemUpDeps) {
-    this.executor = new ProfileExecutor(deps.orchestrator, deps.web);
+  constructor(private readonly deps: LookThemUpDeps) {
+    this.executor = new ProfileExecutor(deps.orchestrator, deps.assembler, deps.web);
   }
 
   // ---------- providers & coverage ----------
@@ -163,7 +163,7 @@ export class LookThemUp {
     if (!name) throw new LookThemUpError('INVALID_INPUT', 'Give a name, or resultSetId + personId.');
     const { records, reports } = await this.deps.orchestrator.personAppointments(name, { countries: ref.countries, providers: ref.providers });
     const officerRecords = executiveOnly ? records.filter((r) => isExecutiveRole(r.roleCategory)) : records;
-    return this.deps.orchestrator.assembler.assemble({
+    return this.deps.assembler.assemble({
       kind: 'people',
       query: { history: name, executiveOnly },
       officerRecords,

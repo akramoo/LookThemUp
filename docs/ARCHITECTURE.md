@@ -22,19 +22,21 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 | Folder | Responsibility |
 |---|---|
+| `src/app` | `LookThemUp` (`lookthemup.ts`): the operations the CLI and the MCP server call, and nothing else. Its dependencies and the profile executor are private. `create.ts` is the composition root: it builds the config, logger, storage, Suppression List, Result Set assembler, Providers, orchestrator, profile store and web fetcher, and hands them in (`createAppWithLogger` also returns the logger, for the MCP entry point) |
 | `src/core` | Domain model (Zod schemas: Officer Record, Appointment, Person, Company, Evidence, Claim, Result Set), structured errors, ids, `stripHints` (the one place in-memory birth hints are removed) |
 | `src/config` | Environment variables (+ `.env`) and an optional YAML config, validated with Zod |
 | `src/logging` | Pino logger, always on stderr (stdout is the MCP channel) |
 | `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, the same HTTP-status-to-error rule as `HttpClient`, except that a 401 or 403 page is refused and never bypassed, per-host rate limit, HTML → text, listing extraction) |
 | `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories, which categories answer a search, and which are executive roles), registration numbers (SIREN/SIRET parsing), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`), what adapters share (`translate.ts`: Officer Records from registry rows, errors as connection-check statuses) and the factory (`registry.ts`) |
-| `src/search` | Search Filter declarations (`filters.ts`: one home per filter) and the query schemas and CLI search flags derived from them; the orchestrator; the provider fan-out (`fanout.ts`); what counts as an answer to a search (`answers.ts`); Result Set assembly (`assembly.ts`) |
+| `src/search` | Search Filter declarations (`filters.ts`: one home per filter) and the query schemas and CLI search flags derived from them; the orchestrator (people search, company search, company profile, a person's appointments, and the raw Officer Record collection that seed-first runs use; its normalisation and cross-reference steps are private); the provider fan-out (`fanout.ts`); what counts as an answer to a search (`answers.ts`); Result Set assembly (`assembly.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), the one Verification Status computation (`status.ts`), and the verification module (`verify.ts`): page Evidence, Background Claims and re-check merging for `verify_person` and seed-first runs |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first), and the seed-first run (`seed-first.ts`): stages that take data and return data, with the warnings each raised |
 | `src/storage` | SQLite via better-sqlite3 |
 | `src/suppression` | The Suppression List: records a removal and decides whether an Officer Record, company officer or stored Person is suppressed. Every exit (people and company Result Sets, company profiles, verification, stored Result Sets) uses it |
 | `src/rendering` | Text for the terminal: People, Result Sets, companies, Provider Reports, verification results, provider and coverage tables. Reads core types and the application's result types only |
 | `src/cli` | Thin commands: parse arguments (search flags come from the Search Filter declarations), make one application call, render. Imports only the application, core and rendering |
+| `src/mcp` | Thin MCP server: the tool table (`tools.ts`: schema, handler and summary per tool), typed outputs (`outputs.ts`), the Result Set view agents get (`result-set-view.ts`), the declaration shape (`declaration.ts`) and the one registration loop that maps success and errors (`server.ts`). Imports only the application, core and shared schemas |
 | `src/export` | JSON and CSV with provenance columns and licence attribution |
 
 ## Provider adapter design

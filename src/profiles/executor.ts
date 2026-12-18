@@ -7,6 +7,7 @@
  */
 import type { ResultSet } from '../core/domain.js';
 import type { WebFetcher } from '../extraction/web.js';
+import type { ResultSetAssembler } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
 import { runSeedFirst, type SeedCandidate } from './seed-first.js';
@@ -22,6 +23,7 @@ export interface RunOverrides {
 export class ProfileExecutor {
   constructor(
     private readonly orchestrator: Orchestrator,
+    private readonly assembler: ResultSetAssembler,
     private readonly web: WebFetcher,
   ) {}
 
@@ -29,7 +31,7 @@ export class ProfileExecutor {
     const limit = o.limit ?? profile.limit;
     const query = baseQuery(profile, o, limit);
     if (discoveryMode(profile) === 'seed_first') {
-      return runSeedFirst({ profile, candidates: o.candidates ?? [], query, limit, page: o.page ?? 1 }, this.orchestrator, this.web);
+      return runSeedFirst({ profile, candidates: o.candidates ?? [], query, limit, page: o.page ?? 1 }, this.orchestrator, this.assembler, this.web);
     }
     const warnings = o.candidates?.length ? ['Candidates are ignored for registry_first profiles.'] : [];
     return this.orchestrator.searchPeople({ ...query, minimumStatus: minimumStatusFor(profile) }, { profile: profile.name, extraWarnings: warnings });

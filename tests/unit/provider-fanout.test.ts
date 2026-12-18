@@ -5,6 +5,7 @@ import { RECHERCHE_ENTREPRISES_DESCRIPTOR } from '../../src/providers/recherche-
 import type { Provider } from '../../src/providers/types.js';
 import { defaultRoutes } from '../fixtures/routes.js';
 import { silentLogger } from '../../src/logging/index.js';
+import { ResultSetAssembler } from '../../src/search/assembly.js';
 import { Orchestrator } from '../../src/search/orchestrator.js';
 import { Storage } from '../../src/storage/db.js';
 import { SuppressionList } from '../../src/suppression/index.js';
@@ -122,7 +123,9 @@ describe('the fan-out keeps what answers the search, whatever the Provider retur
     ];
     const config = testConfig();
     const storage = Storage.inMemory();
-    const orchestrator = new Orchestrator({ config, providers: [loose(items)], storage, suppression: new SuppressionList(storage), logger: silentLogger() });
+    const suppression = new SuppressionList(storage);
+    const assembler = new ResultSetAssembler({ suppression, storage, freshnessDays: config.verification.freshnessDays, retentionDays: config.retention.resultSetDays });
+    const orchestrator = new Orchestrator({ config, providers: [loose(items)], suppression, assembler, logger: silentLogger() });
     const { records, reports } = await orchestrator.personAppointments('Karim Exemple', { countries: ['FR'], birthYearMonth: '1980-03' });
     expect(records.map((r) => r.id).toSorted()).toEqual(['a', 'd']);
     expect(reports[0]).toMatchObject({ status: 'ok', resultCount: 2 });

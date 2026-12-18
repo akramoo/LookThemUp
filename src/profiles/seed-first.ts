@@ -15,7 +15,7 @@ import { resolveIndustries } from '../normalization/industries.js';
 import { isSameCompany, isSamePersonName } from '../normalization/names.js';
 import { categorizeRoleLabel } from '../normalization/roles.js';
 import { mergeReports } from '../search/fanout.js';
-import type { CandidatePage } from '../search/assembly.js';
+import type { CandidatePage, ResultSetAssembler } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
 import { webLineage } from '../verification/evidence.js';
@@ -45,16 +45,16 @@ export interface SeedFirstRun {
 }
 
 type ReadPage = (url: string) => Promise<FetchedPage>;
-type People = Pick<Orchestrator, 'collectPeople' | 'assembler'>;
+type People = Pick<Orchestrator, 'collectPeople'>;
 
-export async function runSeedFirst(run: SeedFirstRun, people: People, web: WebFetcher): Promise<ResultSet> {
+export async function runSeedFirst(run: SeedFirstRun, people: People, assembler: ResultSetAssembler, web: WebFetcher): Promise<ResultSet> {
   const readPage = readOncePerUrl(web);
   const discovered = await readSeedSources(run.profile.seeds, run.candidates, readPage);
   const paged = pageCandidates(discovered.candidates, run.page, run.limit);
   const matched = await matchToOfficerRecords(paged.list, run.query, people);
   const read = await readCandidatePages(paged.list, readPage);
   const p = run.profile;
-  return people.assembler.assemble({
+  return assembler.assemble({
     kind: 'profile',
     query: { profile: p.name, candidates: paged.list.length },
     officerRecords: [...new Map(matched.recordsByCandidate.flat().map((r) => [r.id, r])).values()],

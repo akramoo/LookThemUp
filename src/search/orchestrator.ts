@@ -11,11 +11,10 @@ import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { isSameName, searchVariants } from '../normalization/names.js';
-import type { Storage } from '../storage/db.js';
 import type { SuppressionList } from '../suppression/index.js';
 import { companyKey } from '../verification/clustering.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
-import { ResultSetAssembler } from './assembly.js';
+import type { ResultSetAssembler } from './assembly.js';
 import { answersPeopleSearch, isLookedUpPerson } from './answers.js';
 import { ProviderFanOut, mergeReports, type FanOutResult } from './fanout.js';
 import { COMPANY_FILTERS, PEOPLE_FILTERS, applyFilters, narrowingFilters, type FilterContext } from './filters.js';
@@ -26,27 +25,16 @@ const NO_PROVIDER_WARNING = 'No provider could run this search. See providerRepo
 export interface OrchestratorDeps {
   config: AppConfig;
   providers: Provider[];
-  storage: Storage;
   suppression: SuppressionList;
+  assembler: ResultSetAssembler;
   logger: Logger;
 }
 
 export class Orchestrator {
   private readonly fanOut: ProviderFanOut;
-  readonly assembler: ResultSetAssembler;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.fanOut = new ProviderFanOut({ providers: deps.providers, settings: deps.config.providers, logger: deps.logger });
-    this.assembler = new ResultSetAssembler({
-      suppression: deps.suppression,
-      storage: deps.storage,
-      freshnessDays: deps.config.verification.freshnessDays,
-      retentionDays: deps.config.retention.resultSetDays,
-    });
-  }
-
-  get providers(): Provider[] {
-    return this.deps.providers;
   }
 
   // ---------- normalisation ----------
@@ -71,7 +59,7 @@ export class Orchestrator {
 
   async searchPeople(input: PeopleQueryInput, opts: { save?: boolean; profile?: string; extraWarnings?: string[] } = {}): Promise<ResultSet> {
     const c = await this.collectPeople(input);
-    return this.assembler.assemble({
+    return this.deps.assembler.assemble({
       kind: 'people',
       query: input,
       officerRecords: c.records,
@@ -141,7 +129,7 @@ export class Orchestrator {
       run: (p) => p.searchCompanies!(q),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
-    return this.assembler.assemble({
+    return this.deps.assembler.assemble({
       kind: 'companies',
       query: input,
       officerRecords: [],
