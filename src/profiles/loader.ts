@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { LookThemUpError } from '../core/errors.js';
 import { ResearchProfile } from './schema.js';
 
-export const BUILTIN_PROFILES_DIR = fileURLToPath(new URL('../../profiles', import.meta.url));
+const BUILTIN_PROFILES_DIR = fileURLToPath(new URL('../../profiles', import.meta.url));
 
 export interface ProfileEntry {
   name: string;

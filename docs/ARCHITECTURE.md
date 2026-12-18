@@ -39,9 +39,9 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 Each adapter implements `Provider` (`src/providers/types.ts`):
 
-- `descriptor`: id, coverage countries, auth kind and env vars, capabilities, supported filters, data fields, rate limit, licence, limitations, and integration status (`live-tested`, `documentation-verified` or `mocked`).
+- `descriptor`: id, coverage countries, auth kind and env vars, supported filters, data fields, rate limit, licence, limitations, and integration status (`live-tested`, `documentation-verified` or `mocked`).
 - `isConfigured()` and `checkConnection()`.
-- Optional operations, declared in `capabilities`:
+- Optional operations. A Provider can do an operation exactly when it implements the method; `list_providers` and the coverage reports show this as `capabilities`, under the same names, and Provider selection reads the same answer (`supports()` in `types.ts`):
   - `searchCompanies`, `getCompany`
   - `searchPeople`, which returns Officer Records
   - `getPersonAppointments`

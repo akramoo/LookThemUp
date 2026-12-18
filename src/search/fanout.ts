@@ -11,8 +11,8 @@ import type { ProviderReport } from '../core/domain.js';
 import { toStructuredError } from '../core/errors.js';
 import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
-import type { Provider, ProviderDescriptor } from '../providers/types.js';
-import { unsupportedFilters } from '../providers/types.js';
+import type { Provider, ProviderDescriptor, ProviderOperation } from '../providers/types.js';
+import { supports, unsupportedFilters } from '../providers/types.js';
 
 export interface FanOutDeps {
   providers: Provider[];
@@ -28,7 +28,8 @@ interface Outcome<T> {
 }
 
 export interface Operation<T> {
-  capability: keyof ProviderDescriptor['capabilities'];
+  /** The Provider method the operation calls; a Provider without it cannot run the operation. */
+  capability: ProviderOperation;
   /** Names the operation in the notes of skipped Providers, e.g. "Cross-reference skipped: ...". */
   label?: string;
   /** Countries the operation concerns; a Provider covering none of them is skipped. Empty: any. */
@@ -99,7 +100,7 @@ export class ProviderFanOut {
   private eligibility(op: Scope, p: Provider): { message: string; code: string; onlyIfNamed: boolean } | undefined {
     const d = p.descriptor;
     if (this.deps.settings[d.id]?.enabled === false) return { message: 'Disabled in config.', code: 'PROVIDER_DISABLED', onlyIfNamed: true };
-    if (!d.capabilities[op.capability]) return { message: `Does not support ${op.capability}.`, code: 'UNSUPPORTED', onlyIfNamed: true };
+    if (!supports(p, op.capability)) return { message: `Does not support ${op.capability}.`, code: 'UNSUPPORTED', onlyIfNamed: true };
     if (op.countries.length && !d.countries.includes('*') && !op.countries.some((c) => d.countries.includes(c))) {
       return { message: `No coverage for ${op.countries.join(', ')} (covers ${d.countries.join(', ')}).`, code: 'UNSUPPORTED', onlyIfNamed: false };
     }
@@ -164,7 +165,7 @@ function mergeTwo(a: ProviderReport, b: ProviderReport): ProviderReport {
 /** Whether the operation concerns this Provider at all: it is on the caller's list, and for an optional operation it has something to do. */
 function concerns(op: Scope, p: Provider, only: string[] | undefined): boolean {
   if (only && !only.includes(p.descriptor.id)) return false;
-  return !op.optional || (!!p.descriptor.capabilities[op.capability] && (op.relevant?.(p) ?? true));
+  return !op.optional || (supports(p, op.capability) && (op.relevant?.(p) ?? true));
 }
 
 /** Explicitly named Providers are always reported; others unless the operation is optional or the reason is only worth saying when asked. */

@@ -4,13 +4,13 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { Person, ResultSet, VerificationStatus } from '../core/domain.js';
+import { Person, ResultSet } from '../core/domain.js';
 import { toStructuredError } from '../core/errors.js';
 import { VerifySource, type LookThemUp } from '../app/lookthemup.js';
 import { SeedCandidate } from '../profiles/executor.js';
 import { CompanyQueryInput, PeopleQueryInput, PersonRefFields } from '../search/queries.js';
 
-export const SERVER_VERSION = '0.1.0';
+const SERVER_VERSION = '0.1.0';
 const DEFAULT_MAX_PEOPLE = 25;
 
 /** Result Set as returned to agents: capped in size, with a pointer to the full export. */
@@ -378,5 +378,3 @@ export function createMcpServer(app: LookThemUp): McpServer {
 
   return server;
 }
-
-export { VerificationStatus };

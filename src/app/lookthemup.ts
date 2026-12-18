@@ -3,7 +3,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { SourceKind, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
+import { SourceKind, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
 import { LookThemUpError } from '../core/errors.js';
 import type { AppConfig } from '../config/index.js';
 import type { WebFetcher } from '../extraction/web.js';
@@ -16,11 +16,12 @@ import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
 import type { Provider } from '../providers/types.js';
+import { capabilitiesOf } from '../providers/types.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
 import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
-import { clusterPeople, companyKey } from '../verification/clustering.js';
+import { companyKey } from '../verification/clustering.js';
 import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 
 export { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS } from '../search/queries.js';
@@ -58,6 +59,7 @@ export class LookThemUp {
   listProviders() {
     return this.deps.providers.map((p) => ({
       ...p.descriptor,
+      capabilities: capabilitiesOf(p),
       enabled: this.deps.config.providers[p.descriptor.id]?.enabled !== false,
       configured: p.isConfigured(),
     }));
@@ -72,7 +74,7 @@ export class LookThemUp {
         provider: p.descriptor.id,
         integrationStatus: p.descriptor.integrationStatus,
         enabled: this.deps.config.providers[p.descriptor.id]?.enabled !== false,
-        ...(await p.checkConnection({ logger: this.deps.logger })),
+        ...(await p.checkConnection()),
       })),
     );
   }
@@ -91,7 +93,7 @@ export class LookThemUp {
           configured: p.isConfigured(),
           enabled: this.deps.config.providers[p.descriptor.id]?.enabled !== false,
           integrationStatus: p.descriptor.integrationStatus,
-          capabilities: p.descriptor.capabilities,
+          capabilities: capabilitiesOf(p),
           supportedFilters: p.descriptor.supportedFilters,
           dataFields: p.descriptor.dataFields,
           limitations: p.descriptor.limitations,
@@ -339,6 +341,3 @@ function safe<T>(f: () => T): T | undefined {
 function stripHints<T>(v: T): T {
   return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }
-
-export type { OfficerRecord };
-export { clusterPeople };

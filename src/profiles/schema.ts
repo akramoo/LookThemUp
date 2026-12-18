@@ -3,7 +3,7 @@ import { SourceKind, VerificationStatus } from '../core/domain.js';
 
 const list = z.array(z.string().min(1));
 
-export const SeedSource = z
+const SeedSource = z
   .object({
     url: z.url(),
     /** What kind of source this is. network_membership / self_published / interview carry Self-Identification. */
@@ -13,7 +13,6 @@ export const SeedSource = z
     selectors: z.object({ item: z.string(), name: z.string(), company: z.string().optional(), role: z.string().optional(), link: z.string().optional() }).strict().optional(),
   })
   .strict();
-export type SeedSource = z.infer<typeof SeedSource>;
 
 export const ResearchProfile = z
   .object({

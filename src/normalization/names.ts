@@ -49,7 +49,7 @@ export function normalizeName(s: string): string {
   return hasArabic(s) ? normalizeArabic(s) : normalizeLatin(s);
 }
 
-export function nameTokens(s: string): string[] {
+function nameTokens(s: string): string[] {
   return normalizeName(s).split(' ').filter(Boolean);
 }
 
@@ -110,7 +110,7 @@ const PARTICLES = new Set(['el', 'al', 'ul', 'ال']);
 const FILIATION = new Set(['ben', 'bin', 'ibn', 'ould', 'بن', 'ابن']);
 
 /** Phonetic-ish key that makes common transliterations of the same Arabic name collide. */
-export function skeletonTokens(s: string): string[] {
+function skeletonTokens(s: string): string[] {
   const toks = nameTokens(s);
   const out: string[] = [];
   for (const tok of toks) {
@@ -276,7 +276,7 @@ function loadVariants(): Map<string, string[]> {
 }
 
 /** Spellings of one name token from the curated table (including the token itself). */
-export function tokenVariants(token: string): string[] {
+function tokenVariants(token: string): string[] {
   const group = loadVariants().get(normalizeName(token));
   return group ? [...new Set([token, ...group])] : [token];
 }

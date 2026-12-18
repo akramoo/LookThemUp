@@ -12,13 +12,13 @@ const QUERY_ROLES: Array<{ terms: string[]; categories: RoleCategory[] }> = [
   { terms: ['executive', 'executives', 'dirigeant', 'dirigeants', 'officer', 'leader', 'business leader', 'تنفيذي'], categories: ['ceo', 'managing_director', 'deputy_ceo', 'chair', 'executive', 'founder'] },
 ];
 
-export interface RoleResolution {
+interface RoleResolution {
   input: string;
   categories: RoleCategory[];
   unknown: boolean;
 }
 
-export function resolveRole(input: string): RoleResolution {
+function resolveRole(input: string): RoleResolution {
   const key = normalizeName(input).replace(/ /g, ' ');
   for (const r of QUERY_ROLES) if (r.terms.some((t) => normalizeName(t) === key)) return { input, categories: r.categories, unknown: false };
   return { input, categories: [], unknown: true };

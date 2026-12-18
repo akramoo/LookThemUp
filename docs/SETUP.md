@@ -23,7 +23,6 @@ Copy `.env.example` to `.env`. LookThemUp reads `.env` from the working director
 | `LOOKTHEMUP_LOG_LEVEL` | `info` | `trace`…`error`, `silent`; logs go to stderr |
 | `LOOKTHEMUP_USER_AGENT` | `LookThemUp/0.1 (+repo URL)` | Sent to public APIs. Wikidata asks for a contact string; it needs no personal data |
 | `INPI_USERNAME`, `INPI_PASSWORD` | — | data.inpi.fr account, after API access is granted |
-| `PAPPERS_API_KEY` | — | Reserved; Pappers is not integrated yet |
 
 Never commit `.env`. It is in `.gitignore`.
 

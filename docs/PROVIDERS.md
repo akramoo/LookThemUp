@@ -67,7 +67,7 @@ Recherche d'entreprises, INPI and Pappers all carry RNE officer data, so their a
 
 - v2 (`https://api.pappers.fr/v2`, header `api-key`) is **deprecated** by Pappers itself. The v3 docs, pricing and terms could not be read (HTTP 403 to automated fetches).
 - Its official MCP servers (`mcp.pappers.fr`, `mcp.pappers.in`, Streamable HTTP) sign in **only** with interactive OAuth, so LookThemUp cannot call them unattended. You can connect them to your agent next to LookThemUp. See [MCP_SETUP.md](MCP_SETUP.md#pappers-official-mcp-server).
-- `PAPPERS_API_KEY` is reserved. The adapter will be built once the v3 docs are verified.
+- No credential is read for it yet. Its API key setting arrives with the adapter, once the v3 docs are verified (ADR-0003).
 
 ## OpenCorporates (rejected)
 

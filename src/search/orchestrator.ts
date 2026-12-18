@@ -4,7 +4,6 @@
  * applies the Suppression List, and returns a Result Set.
  */
 import type { Company, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
-import { LookThemUpError } from '../core/errors.js';
 import { nowIso, randomId } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
@@ -80,7 +79,7 @@ export class Orchestrator {
       only: input.providers,
       filters: { requested, supported: (d) => d.supportedFilters.people, narrowing: narrowingFilters(PEOPLE_FILTERS) },
       accept: answersPeopleSearch(q),
-      run: (p) => p.searchPeople!(q, { logger: this.deps.logger }),
+      run: (p) => p.searchPeople!(q),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
     const records = found.items;
@@ -102,7 +101,7 @@ export class Orchestrator {
     if (!companies.length) return { items: [], reports: [], eligible: 0 };
     const lineagesPresent = new Set(records.map((r) => r.provenance.lineage));
     return this.fanOut.run({
-      capability: 'companyOfficers',
+      capability: 'officersForCompanies',
       label: 'Cross-reference',
       countries,
       only,
@@ -110,10 +109,10 @@ export class Orchestrator {
       relevant: (p) => {
         const d = p.descriptor;
         const searched = d.lineages.every((l) => lineagesPresent.has(l)) && records.some((r) => r.provenance.provider === d.id);
-        return !!p.officersForCompanies && !searched;
+        return !searched;
       },
       run: async (p) => {
-        const matching = corroborating(await p.officersForCompanies!(companies, { logger: this.deps.logger }), records);
+        const matching = corroborating(await p.officersForCompanies!(companies), records);
         for (const m of matching) m.hints = { ...m.hints, corroborationOnly: true };
         return { items: matching, notes: [`Cross-referenced ${companies.length} companies: ${matching.length} matching record(s).`] };
       },
@@ -127,7 +126,7 @@ export class Orchestrator {
       countries: q.countries,
       only: input.providers,
       filters: { requested, supported: (d) => d.supportedFilters.companies },
-      run: (p) => p.searchCompanies!(q, { logger: this.deps.logger }),
+      run: (p) => p.searchCompanies!(q),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
     return this.finish('companies', input, [], mergeCompanies(found.items), found.reports, warnings, { save: opts.save, limit: q.limit });
@@ -140,7 +139,7 @@ export class Orchestrator {
       countries,
       only,
       run: async (p) => {
-        const c = await p.getCompany!(registrationNumber, { logger: this.deps.logger });
+        const c = await p.getCompany!(registrationNumber);
         return c ? { items: [c] } : { items: [], notes: ['Not found.'] };
       },
     });
@@ -156,13 +155,13 @@ export class Orchestrator {
     const countries = resolveCountries(opts.countries?.length ? opts.countries : this.deps.config.defaults.countries, this.deps.config.geoGroups).codes;
     const variants = searchVariants(fullName, 3);
     const found = await this.fanOut.run<OfficerRecord>({
-      capability: 'personAppointments',
+      capability: 'getPersonAppointments',
       countries,
       only: opts.providers,
       accept: (r) => isLookedUpPerson(r, variants, opts.birthYearMonth),
       run: async (p) => {
         const recs: OfficerRecord[] = [];
-        for (const v of variants) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth }, { logger: this.deps.logger })));
+        for (const v of variants) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth })));
         return { items: [...new Map(recs.map((r) => [r.id, r])).values()] };
       },
     });
@@ -247,7 +246,7 @@ function stripHints<T>(v: T): T {
 }
 
 /** Merges Company records with the same registration number; disagreeing fields become conflicts. */
-export function mergeCompanies(list: Company[]): Company[] {
+function mergeCompanies(list: Company[]): Company[] {
   const byKey = new Map<string, Company[]>();
   for (const c of list) {
     const k = c.registrationNumber ? `${c.country}:${c.registrationNumber}` : `${c.country}:name:${c.name.toLowerCase()}`;
@@ -276,10 +275,3 @@ export function mergeCompanies(list: Company[]): Company[] {
     return { ...base, officers: [...officers.values()], provenance: group.flatMap((c) => c.provenance), conflicts };
   });
 }
-
-export function assertFound<T>(v: T | null | undefined, what: string): T {
-  if (v === null || v === undefined) throw new LookThemUpError('NOT_FOUND', `${what} not found`);
-  return v;
-}
-
-export { companyKey };

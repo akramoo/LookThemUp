@@ -47,7 +47,6 @@ function registry(id: string, failing: boolean): Provider {
       ...RECHERCHE_ENTREPRISES_DESCRIPTOR,
       id,
       integrationStatus: 'mocked',
-      capabilities: { searchCompanies: true, getCompany: true, searchPeople: true, personAppointments: true, appointmentDates: false },
     },
     isConfigured: () => true,
     checkConnection: async () => ({ ok: true, status: 'ok', message: 'ok' }),
@@ -56,6 +55,11 @@ function registry(id: string, failing: boolean): Provider {
     getCompany: async () => (failing ? boom() : company),
     getPersonAppointments: async () => (failing ? boom() : [{ ...record, provenance: { ...PROVENANCE, provider: id } }]),
   };
+}
+
+/** The same Provider reduced to cross-referencing: a Provider can do only what it implements. */
+function crossReferenceOnly(p: Provider): Provider {
+  return { descriptor: p.descriptor, isConfigured: p.isConfigured, checkConnection: p.checkConnection };
 }
 
 const failedReport = (id: string) => ({ provider: id, status: 'failed', resultCount: 0, error: { code: 'UPSTREAM_ERROR' } });
@@ -137,8 +141,8 @@ describe('cross-referencing', () => {
   it('corroborates with records of a known role only', async () => {
     const base = registry('fr-xref', false);
     const xref: Provider = {
-      ...base,
-      descriptor: { ...base.descriptor, lineages: ['rne-xref'], capabilities: { ...base.descriptor.capabilities, searchPeople: false, companyOfficers: true } },
+      ...crossReferenceOnly(base),
+      descriptor: { ...base.descriptor, lineages: ['rne-xref'] },
       officersForCompanies: async () => [
         { ...record, id: 'x1', provenance: { ...PROVENANCE, provider: 'fr-xref', lineage: 'rne-xref' } },
         { ...record, id: 'x2', role: 'RNE role code 98', roleCategory: 'other', provenance: { ...PROVENANCE, provider: 'fr-xref', lineage: 'rne-xref' } },
@@ -154,8 +158,7 @@ describe('cross-referencing', () => {
     const dz: Provider = { ...registry('dz-registry', false), descriptor: { ...registry('dz-registry', false).descriptor, countries: ['DZ'] } };
     const base = registry('fr-xref', false);
     const frXref: Provider = {
-      ...base,
-      descriptor: { ...base.descriptor, capabilities: { ...base.descriptor.capabilities, searchPeople: false, companyOfficers: true } },
+      ...crossReferenceOnly(base),
       officersForCompanies: async () => [],
     };
     const rs = await makeApp({ providers: [dz, frXref] }).searchPeople({ countries: ['DZ'], roles: ['CEO'], providers: ['dz-registry', 'fr-xref'] });
@@ -191,9 +194,9 @@ function flaky(): Provider {
   const base = registry('flaky-registry', false);
   return {
     ...base,
-    searchPeople: async (q, ctx) => {
+    searchPeople: async (q) => {
       if (++calls > 1) throw new LookThemUpError('UPSTREAM_ERROR', 'flaky-registry is down', { provider: 'flaky-registry' });
-      return base.searchPeople!(q, ctx);
+      return base.searchPeople!(q);
     },
   };
 }

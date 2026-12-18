@@ -27,7 +27,6 @@ const registry = (): Provider => ({
     ...RECHERCHE_ENTREPRISES_DESCRIPTOR,
     id: 'fake-registry',
     integrationStatus: 'mocked',
-    capabilities: { searchCompanies: false, getCompany: false, searchPeople: true, personAppointments: true, appointmentDates: false },
   },
   isConfigured: () => true,
   checkConnection: async () => ({ ok: true, status: 'ok', message: 'ok' }),
@@ -43,7 +42,6 @@ const crossReferenceOnly = (): Provider => ({
     lineages: ['wikidata'],
     countries: ['*'],
     integrationStatus: 'mocked',
-    capabilities: { searchCompanies: false, getCompany: false, searchPeople: false, personAppointments: false, appointmentDates: false, companyOfficers: true },
   },
   isConfigured: () => true,
   checkConnection: async () => ({ ok: true, status: 'ok', message: 'ok' }),
@@ -53,10 +51,6 @@ const crossReferenceOnly = (): Provider => ({
 /** An independent source that finds people itself, so its same-name record survives as a Candidate Match. */
 const searchableWiki = (): Provider => ({
   ...crossReferenceOnly(),
-  descriptor: {
-    ...crossReferenceOnly().descriptor,
-    capabilities: { searchCompanies: false, getCompany: false, searchPeople: true, personAppointments: false, appointmentDates: false },
-  },
   searchPeople: async () => ({ items: [officerRecord('fake-wiki', 'wikidata')], hasMore: false, notes: [] }),
 });
 

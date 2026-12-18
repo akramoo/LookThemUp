@@ -3,7 +3,6 @@
  * describing itself; the orchestrator never needs provider-specific code.
  */
 import type { Company, CompanyRef, IntegrationStatus, OfficerRecord, RoleCategory } from '../core/domain.js';
-import type { Logger } from '../logging/index.js';
 import type { IndustryResolution } from '../normalization/industries.js';
 
 /** Filters the orchestrator can pass. Each provider declares which ones it honours. */
@@ -46,17 +45,6 @@ export interface ProviderDescriptor {
   /** ISO alpha-2 countries with meaningful coverage. */
   countries: string[];
   auth: { kind: 'none' | 'api_key' | 'login'; envVars: string[]; signupUrl?: string; notes: string };
-  capabilities: {
-    searchCompanies: boolean;
-    getCompany: boolean;
-    searchPeople: boolean;
-    /** Can list one person's appointments across companies. */
-    personAppointments: boolean;
-    /** Officer records carry start/end dates. */
-    appointmentDates: boolean;
-    /** Can list officers for a batch of companies identified by registration number (used to cross-reference). */
-    companyOfficers?: boolean;
-  };
   supportedFilters: { people: PeopleFilter[]; companies: CompanyFilter[] };
   dataFields: string[];
   rateLimit: { requestsPerSecond: number; concurrency: number; notes: string };
@@ -106,12 +94,6 @@ export interface PersonLookup {
   fullName: string;
   /** Internal only; used to narrow registry lookups and never returned. */
   birthYearMonth?: string;
-  companyRegistrationNumber?: string;
-}
-
-export interface ProviderContext {
-  logger: Logger;
-  signal?: AbortSignal;
 }
 
 export interface ProviderPage<T> {
@@ -134,15 +116,28 @@ export interface Provider {
   readonly descriptor: ProviderDescriptor;
   /** False when credentials are missing; the orchestrator then skips it with a clear message. */
   isConfigured(): boolean;
-  checkConnection(ctx: ProviderContext): Promise<ConnectionCheck>;
-  searchCompanies?(q: NormalizedCompanyQuery, ctx: ProviderContext): Promise<ProviderPage<Company>>;
-  getCompany?(registrationNumber: string, ctx: ProviderContext): Promise<Company | null>;
+  checkConnection(): Promise<ConnectionCheck>;
+  searchCompanies?(q: NormalizedCompanyQuery): Promise<ProviderPage<Company>>;
+  getCompany?(registrationNumber: string): Promise<Company | null>;
   /** Officer Records matching the query (each carries its company). */
-  searchPeople?(q: NormalizedPeopleQuery, ctx: ProviderContext): Promise<ProviderPage<OfficerRecord>>;
+  searchPeople?(q: NormalizedPeopleQuery): Promise<ProviderPage<OfficerRecord>>;
   /** All Officer Records of one person across companies (professional history). */
-  getPersonAppointments?(p: PersonLookup, ctx: ProviderContext): Promise<OfficerRecord[]>;
+  getPersonAppointments?(p: PersonLookup): Promise<OfficerRecord[]>;
   /** Officer Records for these companies (by registration number), for cross-referencing other providers' results. */
-  officersForCompanies?(companies: CompanyRef[], ctx: ProviderContext): Promise<OfficerRecord[]>;
+  officersForCompanies?(companies: CompanyRef[]): Promise<OfficerRecord[]>;
+}
+
+/** The operations a Provider may implement. Whether it can do one is whether it has the method of that name. */
+const OPERATIONS = ['searchCompanies', 'getCompany', 'searchPeople', 'getPersonAppointments', 'officersForCompanies'] as const;
+export type ProviderOperation = (typeof OPERATIONS)[number];
+
+/** Whether the Provider implements an operation. The single answer, for selection and for coverage reports alike. */
+export function supports(p: Provider, op: ProviderOperation): boolean {
+  return typeof p[op] === 'function';
+}
+
+export function capabilitiesOf(p: Provider): Record<ProviderOperation, boolean> {
+  return Object.fromEntries(OPERATIONS.map((op) => [op, supports(p, op)])) as Record<ProviderOperation, boolean>;
 }
 
 export function unsupportedFilters<F extends string>(requested: F[], supported: F[]): F[] {

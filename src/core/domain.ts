@@ -81,7 +81,7 @@ export const FieldConflict = z.object({
 });
 export type FieldConflict = z.infer<typeof FieldConflict>;
 
-export const IndustryCode = z.object({ scheme: z.string(), code: z.string(), label: z.string().optional() });
+const IndustryCode = z.object({ scheme: z.string(), code: z.string(), label: z.string().optional() });
 
 export const Company = z.object({
   id: z.string(),
@@ -165,7 +165,7 @@ export const Appointment = z.object({
 });
 export type Appointment = z.infer<typeof Appointment>;
 
-export const ClaimStatus = z.enum(['supported', 'needs_review', 'contradicted', 'unverified']);
+const ClaimStatus = z.enum(['supported', 'needs_review', 'contradicted', 'unverified']);
 
 export const Claim = z.object({
   id: z.string(),
@@ -177,7 +177,7 @@ export const Claim = z.object({
 });
 export type Claim = z.infer<typeof Claim>;
 
-export const MatchLink = z.object({ officerRecordId: z.string(), reason: z.string() });
+const MatchLink = z.object({ officerRecordId: z.string(), reason: z.string() });
 
 export const CandidateMatch = z.object({
   personId: z.string(),

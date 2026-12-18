@@ -10,7 +10,6 @@ import { companyA, companyB, page } from '../fixtures/recherche-entreprises.js';
 import { ceoRows, countryFR, empty, enrichRows } from '../fixtures/wikidata.js';
 import { fakeFetch, json } from '../helpers.js';
 
-const ctx = { logger: silentLogger() };
 const http = (fetch: ReturnType<typeof fakeFetch>, id = 't') =>
   new HttpClient({ provider: id, userAgent: 'ua', requestsPerSecond: 1000, concurrency: 4, timeoutMs: 1000, maxRetries: 0, logger: silentLogger(), fetch });
 
@@ -22,7 +21,7 @@ describe('Recherche d’entreprises adapter', () => {
   it('builds the query from filters and maps officers with provenance', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
     const p = new RechercheEntreprisesProvider(http(f), 1);
-    const r = await p.searchPeople(q({ roleCategories: ['ceo', 'managing_director'], regions: ['11'], industries: resolveIndustries(['software']) }), ctx);
+    const r = await p.searchPeople(q({ roleCategories: ['ceo', 'managing_director'], regions: ['11'], industries: resolveIndustries(['software']) }));
     const url = new URL(f.calls[0]!);
     expect(url.searchParams.get('region')).toBe('11');
     expect(url.searchParams.get('activite_principale')).toContain('62.01Z');
@@ -36,21 +35,21 @@ describe('Recherche d’entreprises adapter', () => {
 
   it('skips [PROTÉGÉ] officers and maps legal entities as such', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q(), ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q());
     expect(r.items.some((o) => /PROT/i.test(o.originalName))).toBe(false);
     expect(r.items.find((o) => o.personKind === 'legal')).toMatchObject({ fullName: 'AUDIT FICTIF SA', roleCategory: 'auditor', provenance: { providerRecordId: '900000099' } });
   });
 
   it('notes that founders are not in the registry, and does not filter by role itself', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ roleCategories: ['founder'] }), ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ roleCategories: ['founder'] }));
     expect(r.notes.join(' ')).toMatch(/Founder status is not recorded/);
     expect(r.items.map((o) => o.roleCategory)).toEqual(['ceo', 'ceo', 'auditor']);
   });
 
   it('searches people by name with nom/prenoms in both orders, and returns every officer of the companies found', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA, companyB]))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ name: 'Karim Exemple', nameVariants: ['Karim Exemple'] }), ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ name: 'Karim Exemple', nameVariants: ['Karim Exemple'] }));
     const sent = f.calls.map((c) => new URL(c).searchParams);
     expect(sent.map((p) => [p.get('prenoms_personne'), p.get('nom_personne')])).toEqual([
       ['Karim', 'Exemple'],
@@ -61,7 +60,7 @@ describe('Recherche d’entreprises adapter', () => {
 
   it('marks the industry match inferred when the industry was matched by keyword', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ industries: resolveIndustries(['video games']) }), ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ industries: resolveIndustries(['video games']) }));
     expect(r.items.every((o) => o.industryMatch === 'inferred')).toBe(true);
     expect(f.calls[0]).not.toContain('_inferred');
     expect(r.notes.join(' ')).toMatch(/matched by keyword/);
@@ -69,26 +68,26 @@ describe('Recherche d’entreprises adapter', () => {
 
   it('narrows a person lookup to the birth month, and returns what the registry lists', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 1).getPersonAppointments({ fullName: 'Karim Exemple', birthYearMonth: '1980-02' }, ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).getPersonAppointments({ fullName: 'Karim Exemple', birthYearMonth: '1980-02' });
     const sent = new URL(f.calls[0]!).searchParams;
     expect([sent.get('date_naissance_personne_min'), sent.get('date_naissance_personne_max')]).toEqual(['1980-02-01', '1980-02-29']);
     expect(r.length).toBeGreaterThan(0);
   });
 
   it('refuses a registration number that is not a SIREN', async () => {
-    await expect(new RechercheEntreprisesProvider(http(fakeFetch([])), 1).getCompany('Exemple', ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(new RechercheEntreprisesProvider(http(fakeFetch([])), 1).getCompany('Exemple')).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('pages through results up to maxPages and reports hasMore', async () => {
     const f = fakeFetch([['/search', (u) => json(page([u.searchParams.get('page') === '1' ? companyA : companyB], Number(u.searchParams.get('page')), 5))]]);
-    const r = await new RechercheEntreprisesProvider(http(f), 2).searchPeople(q(), ctx);
+    const r = await new RechercheEntreprisesProvider(http(f), 2).searchPeople(q());
     expect(f.calls).toHaveLength(2);
     expect(r.hasMore).toBe(true);
   });
 
   it('maps companies, including the opposition-to-prospecting flag', async () => {
     const f = fakeFetch([['/search', () => json(page([companyB]))]]);
-    const c = await new RechercheEntreprisesProvider(http(f), 1).getCompany('900000002', ctx);
+    const c = await new RechercheEntreprisesProvider(http(f), 1).getCompany('900000002');
     expect(c).toMatchObject({ name: 'DEMO TELECOM', status: 'active', commercialReuseOpposed: true, industryCodes: [{ scheme: 'NAF', code: '61.20Z' }] });
   });
 });
@@ -114,7 +113,7 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
   it('reports missing credentials clearly', async () => {
     const p = new InpiProvider(http(fakeFetch([])), undefined);
     expect(p.isConfigured()).toBe(false);
-    expect(await p.checkConnection(ctx)).toMatchObject({ ok: false, status: 'not_configured' });
+    expect(await p.checkConnection()).toMatchObject({ ok: false, status: 'not_configured' });
   });
 
   it('logs in, sends the bearer token and maps pouvoirs with dates and reuse flags', async () => {
@@ -123,7 +122,7 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
       ['/api/sso/login', () => json({ token: 'tok1' })],
       ['/api/companies/900000001', (_u, init) => ((auth = String((init?.headers as Record<string, string> | undefined)?.Authorization)), json(company))],
     ]);
-    const c = await new InpiProvider(http(f), { username: 'u@test', password: 'p' }, { '99': 'Président' }).getCompany('900000001', ctx);
+    const c = await new InpiProvider(http(f), { username: 'u@test', password: 'p' }, { '99': 'Président' }).getCompany('900000001');
     expect(auth).toBe('Bearer tok1');
     expect(c!.officers[0]).toMatchObject({ fullName: 'Karim Exemple', role: 'Président', roleCategory: 'ceo', startDate: '2019-05-01', provenance: { lineage: 'rne', provider: 'inpi' } });
     expect(c!.officers[1]).toMatchObject({ role: 'RNE role code 98', roleCategory: 'other', commercialReuseOpposed: true });
@@ -134,7 +133,7 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
       ['/api/sso/login', () => json({ token: 't' })],
       ['/api/companies/', () => json({ ...company, formality: { ...company.formality, diffusionINSEE: 'N' } })],
     ]);
-    expect(await new InpiProvider(http(f), { username: 'u', password: 'p' }).getCompany('900000001', ctx)).toBeNull();
+    expect(await new InpiProvider(http(f), { username: 'u', password: 'p' }).getCompany('900000001')).toBeNull();
   });
 
   it('re-logs in once when the token expires', async () => {
@@ -144,7 +143,7 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
       ['/api/sso/login', () => json({ token: `t${++logins}` })],
       ['/api/companies/', () => (++calls === 1 ? json({}, 401) : json(company))],
     ]);
-    await new InpiProvider(http(f), { username: 'u', password: 'p' }).getCompany('900000001', ctx);
+    await new InpiProvider(http(f), { username: 'u', password: 'p' }).getCompany('900000001');
     expect(logins).toBe(2);
   });
 
@@ -154,8 +153,8 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
       ['/api/companies/900000001', () => json(company)],
     ]);
     const p = new InpiProvider(http(f), { username: 'u', password: 'p' });
-    expect(await p.getCompany('900 000 001 00012', ctx)).toMatchObject({ registrationNumber: '900000001' });
-    await expect(p.getCompany('Exemple', ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(await p.getCompany('900 000 001 00012')).toMatchObject({ registrationNumber: '900000001' });
+    await expect(p.getCompany('Exemple')).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('lists every officer of the companies it cross-references, labelled or not', async () => {
@@ -164,18 +163,18 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
       ['/api/companies/900000001', () => json(company)],
     ]);
     const p = new InpiProvider(http(f), { username: 'u', password: 'p' }, { '99': 'Président' });
-    const out = await p.officersForCompanies([{ name: 'X', registrationNumber: '900 000 001', registrationScheme: 'SIREN' }, { name: 'Y', registrationNumber: 'DZ-1', registrationScheme: 'RC' }], ctx);
+    const out = await p.officersForCompanies([{ name: 'X', registrationNumber: '900 000 001', registrationScheme: 'SIREN' }, { name: 'Y', registrationNumber: 'DZ-1', registrationScheme: 'RC' }]);
     expect(out.map((o) => o.roleCategory)).toEqual(['ceo', 'other']);
   });
 
   it('distinguishes a refused login from an account without API access', async () => {
     const refused = fakeFetch([['/api/sso/login', () => json({}, 401)]]);
-    expect(await new InpiProvider(http(refused), { username: 'u', password: 'p' }).checkConnection(ctx)).toMatchObject({ status: 'auth_failed' });
+    expect(await new InpiProvider(http(refused), { username: 'u', password: 'p' }).checkConnection()).toMatchObject({ status: 'auth_failed' });
     const restricted = fakeFetch([
       ['/api/sso/login', () => json({ token: 't' })],
       ['/api/companies/', () => json({}, 403)],
     ]);
-    await expect(new InpiProvider(http(restricted), { username: 'u', password: 'p' }).getCompany('900000001', ctx)).rejects.toMatchObject({ code: 'ACCOUNT_RESTRICTED' });
+    await expect(new InpiProvider(http(restricted), { username: 'u', password: 'p' }).getCompany('900000001')).rejects.toMatchObject({ code: 'ACCOUNT_RESTRICTED' });
   });
 });
 
@@ -189,7 +188,7 @@ const routes = (): Parameters<typeof fakeFetch>[0] => [
 
 describe('Wikidata adapter', () => {
   it('returns CEOs with dates, QID provenance and birth hint (month precision only)', async () => {
-    const r = await new WikidataProvider(http(fakeFetch(routes()))).searchPeople(q({ roleCategories: ['ceo'] }), ctx);
+    const r = await new WikidataProvider(http(fakeFetch(routes()))).searchPeople(q({ roleCategories: ['ceo'] }));
     expect(r.items).toHaveLength(1);
     expect(r.items[0]).toMatchObject({
       fullName: 'Karim Exemple',
@@ -205,7 +204,7 @@ describe('Wikidata adapter', () => {
 
   it('looks up companies by SIREN for cross-referencing', async () => {
     const f = fakeFetch(routes());
-    const out = await new WikidataProvider(http(f)).officersForCompanies([{ name: 'X', registrationNumber: '900000001', registrationScheme: 'SIREN' }], ctx);
+    const out = await new WikidataProvider(http(f)).officersForCompanies([{ name: 'X', registrationNumber: '900000001', registrationScheme: 'SIREN' }]);
     expect(out[0]?.fullName).toBe('Karim Exemple');
     expect(decodeURIComponent(f.calls[0]!)).toContain('"900000001"');
   });

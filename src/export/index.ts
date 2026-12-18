@@ -2,7 +2,7 @@
 import type { Person, ResultSet } from '../core/domain.js';
 import type { ProviderDescriptor } from '../providers/types.js';
 
-export function attribution(rs: ResultSet, descriptors: ProviderDescriptor[]): Array<{ provider: string; license: string; website: string }> {
+function attribution(rs: ResultSet, descriptors: ProviderDescriptor[]): Array<{ provider: string; license: string; website: string }> {
   const used = new Set<string>();
   for (const p of rs.people) for (const a of p.appointments) for (const s of a.sources) used.add(s.provider);
   for (const c of rs.companies) for (const s of c.provenance) used.add(s.provider);
