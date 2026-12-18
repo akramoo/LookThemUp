@@ -16,6 +16,11 @@ function bestStatus(statuses: VerificationStatus[]): VerificationStatus {
   return statuses.reduce<VerificationStatus>((best, s) => (STATUS_RANK[s] > STATUS_RANK[best] ? s : best), 'unverified');
 }
 
+/** Orders statuses best first: a sort comparator over Verification Status rank. */
+export function compareStatus(a: VerificationStatus, b: VerificationStatus): number {
+  return STATUS_RANK[b] - STATUS_RANK[a];
+}
+
 export function meetsStatus(s: VerificationStatus, min: VerificationStatus): boolean {
   return STATUS_RANK[s] >= STATUS_RANK[min];
 }

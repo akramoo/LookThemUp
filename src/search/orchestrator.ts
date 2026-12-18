@@ -1,20 +1,19 @@
 /**
  * Search orchestration: normalises queries, runs each operation through the provider fan-out
- * (selection, failure isolation and ProviderReports live there), aggregates and clusters results,
- * applies the Suppression List, and returns a Result Set.
+ * (selection, failure isolation and ProviderReports live there), and hands what was found to Result
+ * Set assembly (`assembly.ts`), which clusters, applies the Suppression List and stores the Result Set.
  */
-import type { Company, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
+import type { Company, OfficerRecord, ProviderReport, ResultSet } from '../core/domain.js';
 import { LookThemUpError } from '../core/errors.js';
-import { nowIso, randomId } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { isSameName, searchVariants } from '../normalization/names.js';
 import type { Storage } from '../storage/db.js';
-import { SuppressionList } from '../suppression/index.js';
-import { clusterPeople, companyKey } from '../verification/clustering.js';
-import { meetsStatus } from '../verification/status.js';
+import type { SuppressionList } from '../suppression/index.js';
+import { companyKey } from '../verification/clustering.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
+import { ResultSetAssembler } from './assembly.js';
 import { answersPeopleSearch, isLookedUpPerson } from './answers.js';
 import { ProviderFanOut, mergeReports, type FanOutResult } from './fanout.js';
 import { COMPANY_FILTERS, PEOPLE_FILTERS, applyFilters, narrowingFilters, type FilterContext } from './filters.js';
@@ -32,9 +31,16 @@ export interface OrchestratorDeps {
 
 export class Orchestrator {
   private readonly fanOut: ProviderFanOut;
+  readonly assembler: ResultSetAssembler;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.fanOut = new ProviderFanOut({ providers: deps.providers, settings: deps.config.providers, logger: deps.logger });
+    this.assembler = new ResultSetAssembler({
+      suppression: deps.suppression,
+      storage: deps.storage,
+      freshnessDays: deps.config.verification.freshnessDays,
+      retentionDays: deps.config.retention.resultSetDays,
+    });
   }
 
   get providers(): Provider[] {
@@ -63,11 +69,14 @@ export class Orchestrator {
 
   async searchPeople(input: PeopleQueryInput, opts: { save?: boolean; profile?: string; extraWarnings?: string[] } = {}): Promise<ResultSet> {
     const c = await this.collectPeople(input);
-    return this.finish('people', input, c.records, [], c.reports, [...c.warnings, ...(opts.extraWarnings ?? [])], {
-      minimumStatus: input.minimumStatus,
-      save: opts.save,
-      profile: opts.profile,
-      limit: c.limit,
+    return this.assembler.assemble({
+      kind: 'people',
+      query: input,
+      officerRecords: c.records,
+      companies: [],
+      providerReports: c.reports,
+      warnings: [...c.warnings, ...(opts.extraWarnings ?? [])],
+      options: { minimumStatus: input.minimumStatus, save: opts.save, profile: opts.profile, limit: c.limit },
     });
   }
 
@@ -130,7 +139,15 @@ export class Orchestrator {
       run: (p) => p.searchCompanies!(q, { logger: this.deps.logger }),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
-    return this.finish('companies', input, [], mergeCompanies(found.items), found.reports, warnings, { save: opts.save, limit: q.limit });
+    return this.assembler.assemble({
+      kind: 'companies',
+      query: input,
+      officerRecords: [],
+      companies: mergeCompanies(found.items),
+      providerReports: found.reports,
+      warnings,
+      options: { save: opts.save, limit: q.limit },
+    });
   }
 
   /** Company profile from every provider that can fetch one, merged with conflicts kept. */
@@ -168,82 +185,11 @@ export class Orchestrator {
     });
     return { records: found.items, reports: found.reports };
   }
-
-  /** Clusters records into People, applies suppression and the status filter, stores the Result Set. */
-  finish(
-    kind: ResultSet['kind'],
-    query: object,
-    records: OfficerRecord[],
-    companies: Company[],
-    reports: ProviderReport[],
-    warnings: string[],
-    o: {
-      minimumStatus?: VerificationStatus;
-      save?: boolean;
-      profile?: string;
-      limit?: number;
-      /** Verifies the clustered People (page Evidence, Background Claims) before the filters run. */
-      verify?: (people: Person[]) => Person[];
-      keep?: (person: Person) => boolean;
-    },
-  ): ResultSet {
-    const { kept, hidden: hiddenRecords } = this.deps.suppression.hideRecords(records);
-    const { companies: shownCompanies, hidden: hiddenOfficers } = this.deps.suppression.hideCompanyOfficers(companies);
-    const suppressedCount = hiddenRecords + hiddenOfficers;
-
-    let people = clusterPeople(kept, { freshnessDays: this.deps.config.verification.freshnessDays });
-    if (o.verify) people = o.verify(people);
-    let excluded = 0;
-    if (o.keep) {
-      const before = people.length;
-      people = people.filter(o.keep);
-      excluded += before - people.length;
-    }
-    if (o.minimumStatus) {
-      const before = people.length;
-      people = people.filter((p) => meetsStatus(p.overallStatus, o.minimumStatus!));
-      excluded += before - people.length;
-    }
-    people.sort((a, b) => statusOrder(b.overallStatus) - statusOrder(a.overallStatus) || a.fullName.localeCompare(b.fullName));
-    if (o.limit && people.length > o.limit) {
-      warnings.push(`Showing ${o.limit} of ${people.length} people; use page or limit for more.`);
-      people = people.slice(0, o.limit);
-    }
-    if (suppressedCount) warnings.push(SuppressionList.warning(suppressedCount));
-    if (records.some((r) => r.commercialReuseOpposed)) {
-      warnings.push('Some companies/officers are flagged as opposed to commercial reuse of their data (prospecting). Do not use those records for commercial outreach.');
-    }
-
-    const createdAt = nowIso();
-    const rs: ResultSet = {
-      id: randomId('rs'),
-      kind,
-      createdAt,
-      expiresAt: new Date(Date.now() + this.deps.config.retention.resultSetDays * 86_400_000).toISOString(),
-      query: stripHints(query) as Record<string, unknown>,
-      profile: o.profile,
-      people,
-      companies: stripHints(shownCompanies),
-      providerReports: reports.sort((a, b) => a.provider.localeCompare(b.provider)),
-      warnings: [...new Set(warnings)],
-      excludedCount: excluded,
-    };
-    if (o.save !== false) this.deps.storage.saveResultSet(rs);
-    return rs;
-  }
 }
 
 /** Of the records another provider returned, those naming a person already found at the same company, in a role it knows. */
 function corroborating(found: OfficerRecord[], records: OfficerRecord[]): OfficerRecord[] {
   return found.filter((f) => f.roleCategory !== 'other' && records.some((r) => companyKey(r) === companyKey(f) && isSameName(r.fullName, f.fullName)));
-}
-
-function statusOrder(s: VerificationStatus): number {
-  return { corroborated: 3, confirmed: 2, partially_verified: 1, unverified: 0 }[s];
-}
-
-function stripHints<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }
 
 /** Merges Company records with the same registration number; disagreeing fields become conflicts. */

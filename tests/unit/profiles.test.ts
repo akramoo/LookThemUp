@@ -100,6 +100,41 @@ describe('Research Profile execution', () => {
     expect(rs.people[0]!.claims[0]!.evidence[0]!.sourceUrl).toBe('https://members.example.test/p/karim');
   });
 
+  it('seed_first: a company-scoped suppression keeps the Person’s Evidence and Background Claim from pages read for the hidden record', async () => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    app.forget({ name: 'Karim Exemple', company: 'Exemple Logiciel' });
+    const rs = await app.runProfile('arab-business-leaders-france', {
+      candidates: [
+        { name: 'Karim Exemple', company: 'Exemple Logiciel', sourceUrl: 'https://news.example.test/interview', sourceKind: 'interview', confirmedSelfIdentification: true },
+        { name: 'Karim Exemple', company: 'Demo Telecom', sourceUrl: 'https://members.example.test/p/karim', sourceKind: 'network_membership' },
+      ],
+    });
+    expect(rs.people).toHaveLength(1);
+    const person = rs.people[0]!;
+    expect(person.appointments.map((a) => a.company.name)).toEqual(['DEMO TELECOM']); // the suppressed appointment stays hidden
+    expect(person.claims[0]).toMatchObject({ status: 'supported' });
+    expect(person.claims[0]!.evidence.map((e) => e.sourceUrl).toSorted()).toEqual(['https://members.example.test/p/karim', 'https://news.example.test/interview']);
+    expect(rs.warnings.join(' ')).toMatch(/record\(s\) hidden by the Suppression List/);
+  });
+
+  it('seed_first: the industry criterion keeps People in the industry, records the match and counts the rest as excluded', async () => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    app.saveProfile({
+      name: 'consulting-only',
+      geography: { countries: ['FR'] },
+      roles: ['CEO'],
+      industries: ['70.22Z'],
+      discovery: 'seed_first',
+      background: { criterion: 'Test background', keywords: ['algérienne'] },
+    });
+    const rs = await app.runProfile('consulting-only', {
+      candidates: [{ name: 'Karim Exemple', sourceUrl: 'https://members.example.test/p/karim', sourceKind: 'network_membership' }],
+    });
+    expect(rs.people.map((p) => p.appointments.map((a) => [a.company.name, a.industryMatch]))).toEqual([[['AUTRE SOCIETE', 'registry_code']]]);
+    expect(rs.excludedCount).toBe(1); // the namesake born in 1980 works in software and telecom only
+    expect(rs.warnings.join(' ')).toMatch(/outside the profile industries/);
+  });
+
   it('honours robots.txt for seed pages', async () => {
     const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
     const rs = await app.runProfile('arab-business-leaders-france', {
