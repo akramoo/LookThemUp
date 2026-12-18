@@ -74,13 +74,10 @@ export class ProviderFanOut {
     // An optional operation never repeats what the discovery step already said about unknown ids.
     const reports = op.optional ? [] : this.unknownProviders(only ?? []).map((id) => skipped(id, `Unknown provider "${id}". Run list_providers.`));
     const chosen: Provider[] = [];
-    for (const p of this.deps.providers) {
-      const id = p.descriptor.id;
-      if (only && !only.includes(id)) continue;
-      if (op.optional && !(p.descriptor.capabilities[op.capability] && (op.relevant?.(p) ?? true))) continue;
+    for (const p of this.deps.providers.filter((x) => concerns(op, x, only))) {
       const reason = this.eligibility(op, p);
       if (!reason) chosen.push(p);
-      else if (isReported(op, reason, only?.includes(id) ?? false)) reports.push(skipped(id, reason.message, reason.code, op.label));
+      else if (isReported(op, reason, only?.includes(p.descriptor.id) ?? false)) reports.push(skipped(p.descriptor.id, reason.message, reason.code, op.label));
     }
     return { chosen, reports };
   }
@@ -153,6 +150,12 @@ function mergeTwo(a: ProviderReport, b: ProviderReport): ProviderReport {
     error: [a, b].find((r) => r.status === 'failed')?.error,
     durationMs,
   };
+}
+
+/** Whether the operation concerns this Provider at all: it is on the caller's list, and for an optional operation it has something to do. */
+function concerns(op: Operation<unknown>, p: Provider, only: string[] | undefined): boolean {
+  if (only && !only.includes(p.descriptor.id)) return false;
+  return !op.optional || (!!p.descriptor.capabilities[op.capability] && (op.relevant?.(p) ?? true));
 }
 
 /** Explicitly named Providers are always reported; others unless the operation is optional or the reason is only worth saying when asked. */
