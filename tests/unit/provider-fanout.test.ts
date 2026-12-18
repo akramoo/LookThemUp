@@ -109,6 +109,20 @@ describe('cross-referencing', () => {
     const rs = await makeApp({ fetch: fakeFetch(defaultRoutes()) }).searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
     expect(rs.providerReports.map((r) => r.provider)).toEqual(['recherche-entreprises']);
   });
+
+  it('leaves the report of a requested Provider that has no cross-reference to do untouched', async () => {
+    const rs = await makeApp({ fetch: fakeFetch(defaultRoutes()) }).searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
+    const report = rs.providerReports[0]!;
+    expect(report).toMatchObject({ provider: 'recherche-entreprises', status: 'ok', resultCount: 3 });
+    expect(report.notes.join(' ')).not.toMatch(/Cross-reference/);
+  });
+
+  it('keeps a Provider skipped for discovery skipped when it then corroborates', async () => {
+    const rs = await makeApp({ fetch: fakeFetch(defaultRoutes()) }).searchPeople({ countries: ['FR'], roles: ['CEO'], industries: ['telecommunications'], providers: ['recherche-entreprises', 'wikidata'] });
+    const wikidata = rs.providerReports.find((r) => r.provider === 'wikidata')!;
+    expect(wikidata.status).toBe('skipped');
+    expect(wikidata.notes.join(' ')).toMatch(/Cross-referenced \d+ companies/);
+  });
 });
 
 /** Registry whose people search works the first time and fails afterwards. */

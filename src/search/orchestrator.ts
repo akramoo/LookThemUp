@@ -174,11 +174,10 @@ export class Orchestrator {
       countries,
       only,
       optional: true,
-      skipReason: (p) => {
+      relevant: (p) => {
         const d = p.descriptor;
-        if (!p.officersForCompanies) return 'Cannot list officers for a batch of companies.';
         const searched = d.lineages.every((l) => lineagesPresent.has(l)) && records.some((r) => r.provenance.provider === d.id);
-        return searched ? 'Already searched; its records are in the results.' : undefined;
+        return !!p.officersForCompanies && !searched;
       },
       run: async (p) => {
         const matching = corroborating(await p.officersForCompanies!(companies, { logger: this.deps.logger }), records);

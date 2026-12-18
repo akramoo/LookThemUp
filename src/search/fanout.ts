@@ -36,14 +36,15 @@ export interface Operation<T> {
   /** Explicit Provider list from the caller. Empty or absent: every eligible Provider. */
   only?: string[];
   /**
-   * Opportunistic operation (cross-referencing): a Provider is reported as skipped only when the
+   * Opportunistic operation (cross-referencing): Providers that do not concern it are passed over
+   * without a word, and one that is disabled, uncovered or unconfigured is reported only when the
    * caller named it, so Providers nobody asked for do not clutter the reports.
    */
   optional?: boolean;
   /** Filters the query asked for. A Provider cannot apply some of them: it is reported as partial, or skipped when they narrow who is returned. */
   filters?: { requested: string[]; supported: (d: ProviderDescriptor) => string[]; narrowing?: string[] };
-  /** A reason to leave this Provider out of the operation, beyond what selection already checks. */
-  skipReason?: (p: Provider) => string | undefined;
+  /** Whether this Provider has anything to do in the operation. Only used with `optional`. */
+  relevant?: (p: Provider) => boolean;
   run: (p: Provider) => Promise<Outcome<T>>;
 }
 
@@ -76,6 +77,7 @@ export class ProviderFanOut {
     for (const p of this.deps.providers) {
       const id = p.descriptor.id;
       if (only && !only.includes(id)) continue;
+      if (op.optional && !(p.descriptor.capabilities[op.capability] && (op.relevant?.(p) ?? true))) continue;
       const reason = this.eligibility(op, p);
       if (!reason) chosen.push(p);
       else if (isReported(op, reason, only?.includes(id) ?? false)) reports.push(skipped(id, reason.message, reason.code, op.label));
@@ -97,8 +99,7 @@ export class ProviderFanOut {
       return { message: `No coverage for ${op.countries.join(', ')} (covers ${d.countries.join(', ')}).`, code: 'UNSUPPORTED', onlyIfNamed: false };
     }
     if (!p.isConfigured()) return { message: `Not configured: set ${d.auth.envVars.join(' and ')}. ${d.auth.notes}`, code: 'CONFIG_MISSING', onlyIfNamed: false };
-    const reason = op.skipReason?.(p);
-    return reason ? { message: reason, code: 'UNSUPPORTED', onlyIfNamed: false } : undefined;
+    return undefined;
   }
 
   private async runOne<T>(op: Operation<T>, p: Provider): Promise<{ items: T[]; report?: ProviderReport }> {
@@ -125,8 +126,9 @@ export class ProviderFanOut {
 /**
  * Merges ProviderReports of repeated runs (one per seed-first candidate, or a cross-reference
  * after discovery) into one report per Provider: counts and durations are summed, and a failure
- * is kept. A Provider that failed in some runs and worked in others is `partial`. A Provider
- * skipped in one run stays skipped: the later run only adds its notes.
+ * is kept. A Provider that failed in some runs and worked in others is `partial`. A skipped run
+ * never changes the status of the other: the earlier report stands, and the later one only adds
+ * its notes.
  */
 export function mergeReports(a: ProviderReport[], b: ProviderReport[]): ProviderReport[] {
   const merged = new Map<string, ProviderReport>();
@@ -140,23 +142,17 @@ export function mergeReports(a: ProviderReport[], b: ProviderReport[]): Provider
 function mergeTwo(a: ProviderReport, b: ProviderReport): ProviderReport {
   const notes = [...new Set([...a.notes, ...b.notes])];
   const durationMs = a.durationMs + b.durationMs;
-  const failed = [a, b].filter((r) => r.status === 'failed');
-  const skippedOne = [a, b].find((r) => r.status === 'skipped');
-  if (!failed.length && skippedOne && a.status !== b.status) return { ...skippedOne, notes, durationMs };
+  const laterFailed = b.status === 'failed';
+  if (b.status === 'skipped' || (a.status === 'skipped' && !laterFailed)) return { ...a, notes, durationMs };
   return {
     provider: a.provider,
-    status: mergedStatus(a, b),
+    status: a.status === b.status ? a.status : 'partial',
     resultCount: a.resultCount + b.resultCount,
     unsupportedFilters: [...new Set([...a.unsupportedFilters, ...b.unsupportedFilters])],
     notes,
-    error: failed[0]?.error ?? skippedOne?.error,
+    error: [a, b].find((r) => r.status === 'failed')?.error,
     durationMs,
   };
-}
-
-function mergedStatus(a: ProviderReport, b: ProviderReport): ProviderReport['status'] {
-  if (a.status === b.status) return a.status;
-  return 'partial';
 }
 
 /** Explicitly named Providers are always reported; others unless the operation is optional or the reason is only worth saying when asked. */
