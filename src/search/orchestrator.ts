@@ -1,10 +1,10 @@
 /**
- * Search orchestration: picks providers by coverage and capability, reports unsupported filters,
- * isolates provider failures (one failing provider never sinks the search), aggregates and
- * clusters results, applies the Suppression List, and returns a Result Set.
+ * Search orchestration: normalises queries, runs each operation through the provider fan-out
+ * (selection, failure isolation and ProviderReports live there), aggregates and clusters results,
+ * applies the Suppression List, and returns a Result Set.
  */
 import type { Claim, Company, Evidence, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
-import { LookThemUpError, toStructuredError } from '../core/errors.js';
+import { LookThemUpError } from '../core/errors.js';
 import { nowIso, randomId } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
@@ -16,8 +16,11 @@ import type { Storage } from '../storage/db.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { meetsStatus } from '../verification/status.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
-import { NARROWING_PEOPLE_FILTERS, unsupportedFilters } from '../providers/types.js';
+import { NARROWING_PEOPLE_FILTERS } from '../providers/types.js';
+import { ProviderFanOut, mergeReports, type FanOutResult } from './fanout.js';
 import type { CompanyQueryInput, PeopleQueryInput } from './queries.js';
+
+const NO_PROVIDER_WARNING = 'No provider could run this search. See providerReports for why.';
 
 export interface OrchestratorDeps {
   config: AppConfig;
@@ -27,7 +30,11 @@ export interface OrchestratorDeps {
 }
 
 export class Orchestrator {
-  constructor(private readonly deps: OrchestratorDeps) {}
+  private readonly fanOut: ProviderFanOut;
+
+  constructor(private readonly deps: OrchestratorDeps) {
+    this.fanOut = new ProviderFanOut({ providers: deps.providers, settings: deps.config.providers, logger: deps.logger });
+  }
 
   get providers(): Provider[] {
     return this.deps.providers;
@@ -120,44 +127,6 @@ export class Orchestrator {
     return { countries: c.codes, regions, departements: input.departements ?? [], postalCodes: input.postalCodes ?? [], cities: input.cities ?? [] };
   }
 
-  // ---------- provider selection ----------
-
-  select(
-    capability: 'searchPeople' | 'searchCompanies' | 'getCompany' | 'personAppointments',
-    countries: string[],
-    only?: string[],
-  ): { chosen: Provider[]; reports: ProviderReport[] } {
-    const reports: ProviderReport[] = [];
-    const chosen: Provider[] = [];
-    const known = new Set(this.deps.providers.map((p) => p.descriptor.id));
-    for (const id of only ?? []) {
-      if (!known.has(id)) reports.push(skipped(id, `Unknown provider "${id}". Run list_providers.`));
-    }
-    for (const p of this.deps.providers) {
-      const d = p.descriptor;
-      if (only?.length && !only.includes(d.id)) continue;
-      const settings = this.deps.config.providers[d.id];
-      if (settings && settings.enabled === false) {
-        if (only?.includes(d.id)) reports.push(skipped(d.id, 'Disabled in config.', 'PROVIDER_DISABLED'));
-        continue;
-      }
-      if (!d.capabilities[capability]) {
-        if (only?.includes(d.id)) reports.push(skipped(d.id, `Does not support ${capability}.`, 'UNSUPPORTED'));
-        continue;
-      }
-      if (countries.length && !d.countries.includes('*') && !countries.some((c) => d.countries.includes(c))) {
-        reports.push(skipped(d.id, `No coverage for ${countries.join(', ')} (covers ${d.countries.join(', ')}).`, 'UNSUPPORTED'));
-        continue;
-      }
-      if (!p.isConfigured()) {
-        reports.push(skipped(d.id, `Not configured: set ${d.auth.envVars.join(' and ')}. ${d.auth.notes}`, 'CONFIG_MISSING'));
-        continue;
-      }
-      chosen.push(p);
-    }
-    return { chosen, reports };
-  }
-
   // ---------- searches ----------
 
   async searchPeople(input: PeopleQueryInput, opts: { save?: boolean; profile?: string; extraWarnings?: string[] } = {}): Promise<ResultSet> {
@@ -173,40 +142,21 @@ export class Orchestrator {
   /** Runs a people query on every eligible provider and returns the raw Officer Records. */
   async collectPeople(input: PeopleQueryInput): Promise<{ records: OfficerRecord[]; reports: ProviderReport[]; warnings: string[]; limit: number }> {
     const { q, warnings, requested } = this.normalizePeople(input);
-    const { chosen, reports } = this.select('searchPeople', q.countries, input.providers);
-    if (!chosen.length) warnings.push('No provider could run this search. See providerReports for why.');
-
-    const records: OfficerRecord[] = [];
-    await Promise.all(
-      chosen.map(async (p) => {
-        const started = Date.now();
-        const unsupported = unsupportedFilters(requested, p.descriptor.supportedFilters.people);
-        const narrowingMissing = unsupported.filter((f) => NARROWING_PEOPLE_FILTERS.includes(f));
-        if (narrowingMissing.length) {
-          reports.push({
-            ...skipped(p.descriptor.id, `Cannot apply ${narrowingMissing.join(', ')}; skipped for discovery so its results are not mistaken for filtered ones.`, 'UNSUPPORTED'),
-            unsupportedFilters: unsupported,
-          });
-          return;
-        }
-        try {
-          const page = await p.searchPeople!(q, { logger: this.deps.logger });
-          records.push(...page.items);
-          reports.push({
-            provider: p.descriptor.id,
-            status: unsupported.length ? 'partial' : 'ok',
-            resultCount: page.items.length,
-            unsupportedFilters: unsupported,
-            notes: [...page.notes, ...(unsupported.length ? [`Ignored filters: ${unsupported.join(', ')}.`] : []), ...(page.hasMore ? ['More results available (next page).'] : [])],
-            durationMs: Date.now() - started,
-          });
-        } catch (err) {
-          this.deps.logger.warn({ provider: p.descriptor.id, err: (err as Error).message }, 'provider failed');
-          reports.push({ provider: p.descriptor.id, status: 'failed', resultCount: 0, unsupportedFilters: unsupported, notes: [], error: toStructuredError(err, p.descriptor.id), durationMs: Date.now() - started });
-        }
-      }),
-    );
-    if (input.crossReference !== false) await this.crossReference(records, reports, input.providers);
+    const found = await this.fanOut.run({
+      capability: 'searchPeople',
+      countries: q.countries,
+      only: input.providers,
+      filters: { requested, supported: (d) => d.supportedFilters.people, narrowing: NARROWING_PEOPLE_FILTERS },
+      run: (p) => p.searchPeople!(q, { logger: this.deps.logger }),
+    });
+    if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
+    const records = found.items;
+    let reports = found.reports;
+    if (input.crossReference !== false) {
+      const corroboration = await this.crossReference(records, q.countries, input.providers);
+      records.push(...corroboration.items);
+      reports = mergeReports(reports, corroboration.reports);
+    }
     return { records, reports, warnings, limit: q.limit };
   }
 
@@ -214,77 +164,55 @@ export class Orchestrator {
    * Asks providers of other lineages about the companies already found, and keeps only records
    * naming the same person at the same company. They corroborate; they never add new people.
    */
-  async crossReference(records: OfficerRecord[], reports: ProviderReport[], only?: string[]): Promise<void> {
+  private async crossReference(records: OfficerRecord[], countries: string[], only?: string[]): Promise<FanOutResult<OfficerRecord>> {
     const companies = [...new Map(records.map((r) => [companyKey(r), r.company])).values()];
-    if (!companies.length) return;
+    if (!companies.length) return { items: [], reports: [], eligible: 0 };
     const lineagesPresent = new Set(records.map((r) => r.provenance.lineage));
-    for (const p of this.deps.providers) {
-      const d = p.descriptor;
-      if (!d.capabilities.companyOfficers || !p.officersForCompanies || !p.isConfigured()) continue;
-      if (only?.length && !only.includes(d.id)) continue;
-      if (this.deps.config.providers[d.id]?.enabled === false) continue;
-      if (d.lineages.every((l) => lineagesPresent.has(l)) && records.some((r) => r.provenance.provider === d.id)) continue;
-      const started = Date.now();
-      try {
-        const found = await p.officersForCompanies(companies, { logger: this.deps.logger });
-        const matching = found.filter((f) => records.some((r) => companyKey(r) === companyKey(f) && (sameName(r.fullName, f.fullName) || nameKey(r.fullName) === nameKey(f.fullName))));
+    return this.fanOut.run({
+      capability: 'companyOfficers',
+      label: 'Cross-reference',
+      countries,
+      only,
+      optional: true,
+      skipReason: (p) => {
+        const d = p.descriptor;
+        if (!p.officersForCompanies) return 'Cannot list officers for a batch of companies.';
+        const searched = d.lineages.every((l) => lineagesPresent.has(l)) && records.some((r) => r.provenance.provider === d.id);
+        return searched ? 'Already searched; its records are in the results.' : undefined;
+      },
+      run: async (p) => {
+        const matching = corroborating(await p.officersForCompanies!(companies, { logger: this.deps.logger }), records);
         for (const m of matching) m.hints = { ...m.hints, corroborationOnly: true };
-        records.push(...matching);
-        const existing = reports.find((r) => r.provider === d.id);
-        const note = `Cross-referenced ${companies.length} companies: ${matching.length} matching record(s).`;
-        if (existing) existing.notes.push(note);
-        else reports.push({ provider: d.id, status: 'ok', resultCount: matching.length, unsupportedFilters: [], notes: [note], durationMs: Date.now() - started });
-      } catch (err) {
-        reports.push({ provider: d.id, status: 'failed', resultCount: 0, unsupportedFilters: [], notes: ['Cross-reference failed.'], error: toStructuredError(err, d.id), durationMs: Date.now() - started });
-      }
-    }
+        return { items: matching, notes: [`Cross-referenced ${companies.length} companies: ${matching.length} matching record(s).`] };
+      },
+    });
   }
 
   async searchCompanies(input: CompanyQueryInput, opts: { save?: boolean } = {}): Promise<ResultSet> {
     const { q, warnings, requested } = this.normalizeCompanies(input);
-    const { chosen, reports } = this.select('searchCompanies', q.countries, input.providers);
-    if (!chosen.length) warnings.push('No provider could run this search. See providerReports for why.');
-    const companies: Company[] = [];
-    await Promise.all(
-      chosen.map(async (p) => {
-        const started = Date.now();
-        const unsupported = unsupportedFilters(requested, p.descriptor.supportedFilters.companies);
-        try {
-          const page = await p.searchCompanies!(q, { logger: this.deps.logger });
-          companies.push(...page.items);
-          reports.push({
-            provider: p.descriptor.id,
-            status: unsupported.length ? 'partial' : 'ok',
-            resultCount: page.items.length,
-            unsupportedFilters: unsupported,
-            notes: [...page.notes, ...(unsupported.length ? [`Ignored filters: ${unsupported.join(', ')}.`] : []), ...(page.hasMore ? ['More results available (next page).'] : [])],
-            durationMs: Date.now() - started,
-          });
-        } catch (err) {
-          reports.push({ provider: p.descriptor.id, status: 'failed', resultCount: 0, unsupportedFilters: unsupported, notes: [], error: toStructuredError(err, p.descriptor.id), durationMs: Date.now() - started });
-        }
-      }),
-    );
-    return this.finish('companies', input, [], mergeCompanies(companies), reports, warnings, { save: opts.save, limit: q.limit });
+    const found = await this.fanOut.run({
+      capability: 'searchCompanies',
+      countries: q.countries,
+      only: input.providers,
+      filters: { requested, supported: (d) => d.supportedFilters.companies },
+      run: (p) => p.searchCompanies!(q, { logger: this.deps.logger }),
+    });
+    if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
+    return this.finish('companies', input, [], mergeCompanies(found.items), found.reports, warnings, { save: opts.save, limit: q.limit });
   }
 
   /** Company profile from every provider that can fetch one, merged with conflicts kept. */
   async getCompany(registrationNumber: string, countries: string[] = ['FR'], only?: string[]): Promise<{ company: Company | null; reports: ProviderReport[] }> {
-    const { chosen, reports } = this.select('getCompany', countries, only);
-    const found: Company[] = [];
-    await Promise.all(
-      chosen.map(async (p) => {
-        const started = Date.now();
-        try {
-          const c = await p.getCompany!(registrationNumber, { logger: this.deps.logger });
-          if (c) found.push(c);
-          reports.push({ provider: p.descriptor.id, status: 'ok', resultCount: c ? 1 : 0, unsupportedFilters: [], notes: c ? [] : ['Not found.'], durationMs: Date.now() - started });
-        } catch (err) {
-          reports.push({ provider: p.descriptor.id, status: 'failed', resultCount: 0, unsupportedFilters: [], notes: [], error: toStructuredError(err, p.descriptor.id), durationMs: Date.now() - started });
-        }
-      }),
-    );
-    return { company: mergeCompanies(found)[0] ?? null, reports };
+    const found = await this.fanOut.run({
+      capability: 'getCompany',
+      countries,
+      only,
+      run: async (p) => {
+        const c = await p.getCompany!(registrationNumber, { logger: this.deps.logger });
+        return c ? { items: [c] } : { items: [], notes: ['Not found.'] };
+      },
+    });
+    return { company: mergeCompanies(found.items)[0] ?? null, reports: found.reports };
   }
 
   /** All Officer Records of a person from providers that can list appointments. */
@@ -293,23 +221,17 @@ export class Orchestrator {
     opts: { countries?: string[]; providers?: string[]; birthYearMonth?: string } = {},
   ): Promise<{ records: OfficerRecord[]; reports: ProviderReport[] }> {
     const countries = resolveCountries(opts.countries?.length ? opts.countries : this.deps.config.defaults.countries, this.deps.config.geoGroups).codes;
-    const { chosen, reports } = this.select('personAppointments', countries, opts.providers);
-    const records: OfficerRecord[] = [];
-    await Promise.all(
-      chosen.map(async (p) => {
-        const started = Date.now();
-        try {
-          const recs: OfficerRecord[] = [];
-          for (const v of searchVariants(fullName, 3)) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth }, { logger: this.deps.logger })));
-          const uniq = [...new Map(recs.map((r) => [r.id, r])).values()];
-          records.push(...uniq);
-          reports.push({ provider: p.descriptor.id, status: 'ok', resultCount: uniq.length, unsupportedFilters: [], notes: [], durationMs: Date.now() - started });
-        } catch (err) {
-          reports.push({ provider: p.descriptor.id, status: 'failed', resultCount: 0, unsupportedFilters: [], notes: [], error: toStructuredError(err, p.descriptor.id), durationMs: Date.now() - started });
-        }
-      }),
-    );
-    return { records, reports };
+    const found = await this.fanOut.run({
+      capability: 'personAppointments',
+      countries,
+      only: opts.providers,
+      run: async (p) => {
+        const recs: OfficerRecord[] = [];
+        for (const v of searchVariants(fullName, 3)) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth }, { logger: this.deps.logger })));
+        return { items: [...new Map(recs.map((r) => [r.id, r])).values()] };
+      },
+    });
+    return { records: found.items, reports: found.reports };
   }
 
   /** Clusters records into People, applies suppression and the status filter, stores the Result Set. */
@@ -378,12 +300,13 @@ export class Orchestrator {
   }
 }
 
-function statusOrder(s: VerificationStatus): number {
-  return { corroborated: 3, confirmed: 2, partially_verified: 1, unverified: 0 }[s];
+/** Of the records another provider returned, those naming a person already found at the same company. */
+function corroborating(found: OfficerRecord[], records: OfficerRecord[]): OfficerRecord[] {
+  return found.filter((f) => records.some((r) => companyKey(r) === companyKey(f) && (sameName(r.fullName, f.fullName) || nameKey(r.fullName) === nameKey(f.fullName))));
 }
 
-function skipped(provider: string, message: string, code = 'UNSUPPORTED'): ProviderReport {
-  return { provider, status: 'skipped', resultCount: 0, unsupportedFilters: [], notes: [message], error: { code, message }, durationMs: 0 };
+function statusOrder(s: VerificationStatus): number {
+  return { corroborated: 3, confirmed: 2, partially_verified: 1, unverified: 0 }[s];
 }
 
 function stripHints<T>(v: T): T {
