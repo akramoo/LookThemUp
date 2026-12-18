@@ -26,6 +26,20 @@ describe('WebFetcher', () => {
     await expect(f.fetchPage('https://site.test/login')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
   });
 
+  it('refuses 401 and 403 pages without bypassing them, and classifies other failures like the HTTP client', async () => {
+    const f = fetcher([
+      ['/robots.txt', () => new Response('', { status: 404 })],
+      ['/private', () => new Response('', { status: 401 })],
+      ['/gone', () => new Response('', { status: 404 })],
+      ['/busy', () => new Response('', { status: 429, headers: { 'retry-after': '7' } })],
+      ['/down', () => new Response('', { status: 503 })],
+    ]);
+    await expect(f.fetchPage('https://site.test/private')).rejects.toMatchObject({ code: 'ACCESS_DENIED', message: expect.stringContaining('not bypassing it') });
+    await expect(f.fetchPage('https://site.test/gone')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(f.fetchPage('https://site.test/busy')).rejects.toMatchObject({ code: 'RATE_LIMITED', retryAfterMs: 7000 });
+    await expect(f.fetchPage('https://site.test/down')).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+  });
+
   it('treats an unreachable robots.txt conservatively (disallow)', async () => {
     const f = fetcher([['/robots.txt', () => new Response('', { status: 503 })]]);
     await expect(f.fetchPage('https://down.test/x')).rejects.toMatchObject({ code: 'ROBOTS_DISALLOWED' });

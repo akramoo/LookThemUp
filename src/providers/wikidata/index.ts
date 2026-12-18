@@ -14,7 +14,7 @@ import type { ConnectionCheck, NormalizedPeopleQuery, PersonLookup, Provider, Pr
 const SPARQL = 'https://query.wikidata.org/sparql';
 const API = 'https://www.wikidata.org/w/api.php';
 
-const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
+export const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
   id: 'wikidata',
   name: 'Wikidata',
   website: 'https://www.wikidata.org',

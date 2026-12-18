@@ -8,7 +8,7 @@
  * is the same person but never appear in a Person). So a Person keeps the Evidence and Background
  * Claim from pages read for a record the Suppression List hides.
  */
-import type { Company, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
+import { stripHints, type Company, type OfficerRecord, type Person, type ProviderReport, type ResultSet, type VerificationStatus } from '../core/domain.js';
 import { nowIso, randomId } from '../core/ids.js';
 import { companyMatches } from '../normalization/names.js';
 import type { Storage } from '../storage/db.js';
@@ -156,9 +156,4 @@ function inScope(person: Person, scope: AppointmentScope): boolean {
   if ('company' in scope) return person.appointments.some((a) => companyMatches(a.company, scope.company));
   const keys = new Set(scope.sameCompaniesAs.appointments.map((a) => companyKey({ company: a.company })));
   return person.appointments.some((a) => keys.has(companyKey({ company: a.company })));
-}
-
-/** The value without the in-memory `hints` (birth month/year) that must never leave the app. */
-export function stripHints<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }

@@ -3,7 +3,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { SourceKind, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
+import { SourceKind, stripHints, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
 import { LookThemUpError } from '../core/errors.js';
 import type { AppConfig } from '../config/index.js';
 import type { WebFetcher } from '../extraction/web.js';
@@ -11,13 +11,14 @@ import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { companyMatches } from '../normalization/names.js';
+import { isExecutiveRole } from '../normalization/roles.js';
 import { sirenOf } from '../normalization/registration.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import { SeedCandidate } from '../profiles/seed-first.js';
 import { requireProfile, type ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
+import { effectiveRateLimit } from '../providers/registry.js';
 import { capabilitiesOf, type Provider } from '../providers/types.js';
-import { stripHints } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
@@ -33,8 +34,6 @@ export const VerifySource = z.object({
   confirmedSelfIdentification: z.boolean().optional().describe('True only if, having read the page, it is the person’s own statement of the background claim.'),
 });
 export type VerifySource = z.infer<typeof VerifySource>;
-
-const EXECUTIVE = new Set(['ceo', 'managing_director', 'deputy_ceo', 'founder', 'chair', 'executive', 'board_member']);
 
 export interface LookThemUpDeps {
   config: AppConfig;
@@ -59,6 +58,7 @@ export class LookThemUp {
   listProviders() {
     return this.deps.providers.map((p) => ({
       ...p.descriptor,
+      rateLimit: effectiveRateLimit(this.deps.config, p.descriptor),
       capabilities: capabilitiesOf(p),
       enabled: this.deps.config.providers[p.descriptor.id]?.enabled !== false,
       configured: p.isConfigured(),
@@ -162,7 +162,7 @@ export class LookThemUp {
     }
     if (!name) throw new LookThemUpError('INVALID_INPUT', 'Give a name, or resultSetId + personId.');
     const { records, reports } = await this.deps.orchestrator.personAppointments(name, { countries: ref.countries, providers: ref.providers });
-    const officerRecords = executiveOnly ? records.filter((r) => EXECUTIVE.has(r.roleCategory)) : records;
+    const officerRecords = executiveOnly ? records.filter((r) => isExecutiveRole(r.roleCategory)) : records;
     return this.deps.orchestrator.assembler.assemble({
       kind: 'people',
       query: { history: name, executiveOnly },

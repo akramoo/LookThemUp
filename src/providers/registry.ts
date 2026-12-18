@@ -6,10 +6,10 @@ import { providerSettings, type AppConfig } from '../config/index.js';
 import { HttpClient, type FetchLike } from '../extraction/http.js';
 import type { Logger } from '../logging/index.js';
 import type { Storage } from '../storage/db.js';
-import { InpiProvider } from './inpi/index.js';
-import { RechercheEntreprisesProvider } from './recherche-entreprises/index.js';
+import { INPI_DESCRIPTOR, InpiProvider } from './inpi/index.js';
+import { RECHERCHE_ENTREPRISES_DESCRIPTOR, RechercheEntreprisesProvider } from './recherche-entreprises/index.js';
 import type { Provider, ProviderDescriptor } from './types.js';
-import { WikidataProvider } from './wikidata/index.js';
+import { WIKIDATA_DESCRIPTOR, WikidataProvider } from './wikidata/index.js';
 
 export interface ProviderFactoryDeps {
   config: AppConfig;
@@ -18,13 +18,20 @@ export interface ProviderFactoryDeps {
   fetch?: FetchLike;
 }
 
+/** The rate limit a Provider runs at: its descriptor's, unless the config overrides it. `list_providers` reports the same. */
+export function effectiveRateLimit(config: AppConfig, d: Pick<ProviderDescriptor, 'id' | 'rateLimit'>): ProviderDescriptor['rateLimit'] {
+  const s = providerSettings(config, d.id);
+  return { ...d.rateLimit, requestsPerSecond: s.requestsPerSecond ?? d.rateLimit.requestsPerSecond, concurrency: s.concurrency ?? d.rateLimit.concurrency };
+}
+
 function http(deps: ProviderFactoryDeps, d: Pick<ProviderDescriptor, 'id' | 'rateLimit'>): HttpClient {
   const s = providerSettings(deps.config, d.id);
+  const limit = effectiveRateLimit(deps.config, d);
   return new HttpClient({
     provider: d.id,
     userAgent: deps.config.userAgent,
-    requestsPerSecond: s.requestsPerSecond ?? d.rateLimit.requestsPerSecond,
-    concurrency: s.concurrency ?? d.rateLimit.concurrency,
+    requestsPerSecond: limit.requestsPerSecond,
+    concurrency: limit.concurrency,
     timeoutMs: s.timeoutMs ?? 30_000,
     maxRetries: s.maxRetries ?? 3,
     logger: deps.logger.child({ provider: d.id }),
@@ -45,10 +52,10 @@ function inpiRoleCodes(): Record<string, string> {
 
 export function createProviders(deps: ProviderFactoryDeps): Provider[] {
   const re = new RechercheEntreprisesProvider(
-    http(deps, { id: 'recherche-entreprises', rateLimit: { requestsPerSecond: 6, concurrency: 3, notes: '' } }),
+    http(deps, RECHERCHE_ENTREPRISES_DESCRIPTOR),
     providerSettings(deps.config, 'recherche-entreprises').maxPages ?? 4,
   );
-  const inpi = new InpiProvider(http(deps, { id: 'inpi', rateLimit: { requestsPerSecond: 2, concurrency: 2, notes: '' } }), deps.config.credentials.inpi, inpiRoleCodes());
-  const wd = new WikidataProvider(http(deps, { id: 'wikidata', rateLimit: { requestsPerSecond: 2, concurrency: 2, notes: '' } }));
+  const inpi = new InpiProvider(http(deps, INPI_DESCRIPTOR), deps.config.credentials.inpi, inpiRoleCodes());
+  const wd = new WikidataProvider(http(deps, WIKIDATA_DESCRIPTOR));
   return [re, inpi, wd];
 }

@@ -32,7 +32,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: unknown;
-  /** Cache GET responses (never cached when credentials are in the URL). Default true for GET. */
+  /** Cache GET responses, keyed by URL alone, so credentials must travel in headers, never in the URL. Default true for GET. */
   cache?: boolean;
   /** Map provider-specific statuses to clearer errors. */
   classify?: (status: number, body: string) => LookThemUpError | undefined;
@@ -121,20 +121,36 @@ export class HttpClient {
   }
 }
 
+/** What a failing HTTP status means, for the HTTP client and the web fetcher alike. */
+export function errorCodeForStatus(status: number): ErrorCode {
+  if (status === 400) return 'INVALID_INPUT';
+  if (status === 401) return 'AUTH_FAILED';
+  if (status === 403) return 'ACCESS_DENIED';
+  if (status === 404) return 'NOT_FOUND';
+  if (status === 429) return 'RATE_LIMITED';
+  return status >= 500 ? 'UPSTREAM_ERROR' : 'BAD_RESPONSE';
+}
+
+const STATUS_HINTS: Partial<Record<number, string>> = {
+  401: 'Check the credentials configured for this provider.',
+  403: 'Your account may not have access to this API yet, or the credentials are wrong.',
+  429: 'Wait and retry, or lower requestsPerSecond for this provider.',
+};
+
 export function classifyStatus(provider: string, status: number, body: string, retryAfter: string | null): LookThemUpError {
-  const snippet = body.slice(0, 300);
-  const map: Record<number, [ErrorCode, string, string?]> = {
-    400: ['INVALID_INPUT', `Provider rejected the request: ${snippet}`],
-    401: ['AUTH_FAILED', 'Authentication failed', 'Check the credentials configured for this provider.'],
-    403: ['ACCESS_DENIED', 'Access denied', 'Your account may not have access to this API yet, or the credentials are wrong.'],
-    404: ['NOT_FOUND', 'Not found'],
-    429: ['RATE_LIMITED', 'Rate limit or quota exceeded', 'Wait and retry, or lower requestsPerSecond for this provider.'],
+  const code = errorCodeForStatus(status);
+  const summary: Partial<Record<ErrorCode, string>> = {
+    INVALID_INPUT: `Provider rejected the request: ${body.slice(0, 300)}`,
+    AUTH_FAILED: 'Authentication failed',
+    ACCESS_DENIED: 'Access denied',
+    NOT_FOUND: 'Not found',
+    RATE_LIMITED: 'Rate limit or quota exceeded',
+    UPSTREAM_ERROR: `Provider error ${status}`,
   };
-  const entry = map[status] ?? (status >= 500 ? (['UPSTREAM_ERROR', `Provider error ${status}`] as [ErrorCode, string]) : (['BAD_RESPONSE', `Unexpected status ${status}`] as [ErrorCode, string]));
-  return new LookThemUpError(entry[0], `${entry[1]} (HTTP ${status})`, {
+  return new LookThemUpError(code, `${summary[code] ?? `Unexpected status ${status}`} (HTTP ${status})`, {
     provider,
     status,
-    hint: entry[2],
+    hint: STATUS_HINTS[status],
     retryAfterMs: parseRetryAfter(retryAfter),
   });
 }
