@@ -10,7 +10,6 @@ import { SourceKind, type Claim, type Evidence, type OfficerRecord, type Person,
 import { LookThemUpError, toStructuredError } from '../core/errors.js';
 import { nowIso, stableId } from '../core/ids.js';
 import { extractListing, type FetchedPage, type WebFetcher } from '../extraction/web.js';
-import type { Logger } from '../logging/index.js';
 import { resolveIndustries } from '../normalization/industries.js';
 import { nameSimilarity } from '../normalization/names.js';
 import { categorizeRoleLabel } from '../normalization/roles.js';
@@ -44,7 +43,6 @@ export class ProfileExecutor {
   constructor(
     private readonly orchestrator: Orchestrator,
     private readonly web: WebFetcher,
-    private readonly logger: Logger,
     private readonly freshnessDays: number,
   ) {}
 

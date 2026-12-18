@@ -20,9 +20,9 @@ export function testConfig(over: Partial<AppConfig> = {}): AppConfig {
     web: { requestsPerSecondPerHost: 1000, maxBytes: 2_000_000 },
     ...over,
     providers: Object.fromEntries(
-      ['recherche-entreprises', 'inpi', 'wikidata'].map((id) => [id, { enabled: true, requestsPerSecond: 1000, concurrency: 8, maxRetries: 0, ...(over.providers?.[id] ?? {}) }]),
+      ['recherche-entreprises', 'inpi', 'wikidata'].map((id) => [id, { enabled: true, requestsPerSecond: 1000, concurrency: 8, maxRetries: 0, ...over.providers?.[id] }]),
     ),
-    cache: { enabled: false, ttlHours: 24, ...(over.cache ?? {}) },
+    cache: { enabled: false, ttlHours: 24, ...over.cache },
   };
 }
 

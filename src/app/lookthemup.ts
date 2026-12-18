@@ -46,7 +46,7 @@ export class LookThemUp {
   readonly executor: ProfileExecutor;
 
   constructor(readonly deps: LookThemUpDeps) {
-    this.executor = new ProfileExecutor(deps.orchestrator, deps.web, deps.logger, deps.config.verification.freshnessDays);
+    this.executor = new ProfileExecutor(deps.orchestrator, deps.web, deps.config.verification.freshnessDays);
   }
 
   // ---------- providers & coverage ----------

@@ -99,7 +99,7 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
     let auth = '';
     const f = fakeFetch([
       ['/api/sso/login', () => json({ token: 'tok1' })],
-      ['/api/companies/900000001', (_u, init) => ((auth = String((init?.headers as Record<string, string>).Authorization)), json(company))],
+      ['/api/companies/900000001', (_u, init) => ((auth = String((init?.headers as Record<string, string> | undefined)?.Authorization)), json(company))],
     ]);
     const c = await new InpiProvider(http(f), { username: 'u@test', password: 'p' }, { '99': 'Président' }).getCompany('900000001', ctx);
     expect(auth).toBe('Bearer tok1');

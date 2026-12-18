@@ -184,7 +184,7 @@ function buildAppointments(personId: string, members: OfficerRecord[]): Appointm
     const industry = recs.find((r) => r.industryMatch)?.industryMatch;
     out.push({
       id: stableId('apt', personId, companyKey(reg), reg.roleCategory),
-      company: { ...reg.company, ...(recs.find((r) => r.company.registrationScheme === 'SIREN')?.company ?? {}) },
+      company: { ...reg.company, ...recs.find((r) => r.company.registrationScheme === 'SIREN')?.company },
       role: reg.role,
       roleCategory: reg.roleCategory,
       startDate: recs.find((r) => r.startDate)?.startDate,

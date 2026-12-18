@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LookThemUpError } from '../../src/core/errors.js';
-import { HttpClient, parseRetryAfter, RateLimiter } from '../../src/extraction/http.js';
+import { HttpClient, parseRetryAfter } from '../../src/extraction/http.js';
+import { RateLimiter } from '../../src/extraction/rate-limiter.js';
 import { silentLogger } from '../../src/logging/index.js';
 import { Storage } from '../../src/storage/db.js';
 import { fakeFetch, json } from '../helpers.js';

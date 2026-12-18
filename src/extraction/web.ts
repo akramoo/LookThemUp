@@ -8,7 +8,8 @@ import robotsParser from 'robots-parser';
 import { LookThemUpError } from '../core/errors.js';
 import { nowIso } from '../core/ids.js';
 import type { Logger } from '../logging/index.js';
-import { RateLimiter, type FetchLike } from './http.js';
+import type { FetchLike } from './http.js';
+import { RateLimiter } from './rate-limiter.js';
 
 export interface FetchedPage {
   url: string;
