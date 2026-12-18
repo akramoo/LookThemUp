@@ -1,0 +1,39 @@
+# Industry Aliases: user-facing industry terms -> NACE Rev. 2 / NAF codes (as used by French registries).
+# `keywords` are searched in company names where no registry code captures the industry
+# (results are then flagged "industry match: inferred"). Edit and extend freely.
+aliases:
+  software:
+    names: [software, logiciel, logiciels, édition de logiciels, software publishing, برمجيات]
+    naf: [58.21Z, 58.29A, 58.29B, 58.29C, 62.01Z]
+  it_services:
+    names: [it services, it, informatique, services informatiques, it consulting, conseil informatique, تكنولوجيا المعلومات]
+    naf: [62.01Z, 62.02A, 62.02B, 62.03Z, 62.09Z]
+  technology:
+    names: [technology, tech, technologie, technologies, high tech, numérique, digital, تكنولوجيا]
+    naf: [58.21Z, 58.29A, 58.29B, 58.29C, 62.01Z, 62.02A, 62.02B, 62.03Z, 62.09Z, 63.11Z, 63.12Z, 26.11Z, 26.12Z, 26.20Z, 26.30Z]
+  telecommunications:
+    names: [telecommunications, telecom, telecoms, télécommunications, télécoms, اتصالات]
+    naf: [61.10Z, 61.20Z, 61.30Z, 61.90Z, 26.30Z]
+  engineering:
+    names: [engineering, ingénierie, bureau d'études, études techniques, هندسة]
+    naf: [71.12B, 72.19Z]
+  electronics:
+    names: [electronics, hardware, électronique, matériel informatique, إلكترونيات]
+    naf: [26.11Z, 26.12Z, 26.20Z, 26.30Z, 26.51A, 26.51B]
+  data_hosting:
+    names: [data, cloud, hosting, hébergement, traitement de données, data processing, بيانات]
+    naf: [63.11Z, 63.12Z]
+  artificial_intelligence:
+    names: [artificial intelligence, ai, ia, intelligence artificielle, machine learning, ذكاء اصطناعي]
+    # There is no NAF code for AI: broad tech codes + keyword search, always flagged as inferred.
+    naf: [62.01Z, 62.02A, 63.11Z, 72.19Z, 58.29C]
+    keywords: [intelligence artificielle, artificial intelligence, machine learning, deep learning]
+  research:
+    names: [research, r&d, recherche, recherche et développement, بحث وتطوير]
+    naf: [72.11Z, 72.19Z]
+  biotech:
+    names: [biotech, biotechnology, biotechnologie, التكنولوجيا الحيوية]
+    naf: [72.11Z, 21.10Z, 21.20Z]
+  consulting:
+    names: [consulting, management consulting, conseil, conseil en gestion, استشارات]
+    naf: [70.22Z]
