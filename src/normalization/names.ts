@@ -201,6 +201,21 @@ export function sameName(a: string, b: string): boolean {
   return true;
 }
 
+// ---------- companies ----------
+
+/** The SIREN in a company reference written as a registration number (SIREN or SIRET, any spacing), if it is one. */
+export function sirenOf(reference: string): string | undefined {
+  const digits = reference.replace(/\s/g, '');
+  return /^\d{9}/.test(digits) ? digits.slice(0, 9) : undefined;
+}
+
+/** Whether a company is the one a reference names: by registration number, or by name the way the app matches companies. */
+export function companyMatches(company: { name: string; registrationNumber?: string }, reference: string): boolean {
+  const siren = sirenOf(reference);
+  if (siren) return company.registrationNumber?.replace(/\s/g, '') === siren;
+  return normalizeName(company.name).includes(normalizeName(reference)) || nameSimilarity(company.name, reference).score >= 0.85;
+}
+
 // ---------- curated variants ----------
 
 let variantIndex: Map<string, string[]> | undefined;

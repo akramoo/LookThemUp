@@ -9,6 +9,7 @@ import { createProviders } from '../providers/registry.js';
 import type { Provider } from '../providers/types.js';
 import { Orchestrator } from '../search/orchestrator.js';
 import { Storage } from '../storage/db.js';
+import { SuppressionList } from '../suppression/index.js';
 import { LookThemUp } from './lookthemup.js';
 
 export interface CreateOptions {
@@ -27,8 +28,9 @@ export function createApp(o: CreateOptions = {}): LookThemUp {
   const purged = storage.purgeExpired();
   if (purged.resultSets || purged.cache) logger.debug(purged, 'retention purge');
   const providers = o.providers ?? createProviders({ config, logger, storage, fetch: o.fetch });
-  const orchestrator = new Orchestrator({ config, providers, storage, logger });
+  const suppression = new SuppressionList(storage);
+  const orchestrator = new Orchestrator({ config, providers, storage, suppression, logger });
   const profiles = new ProfileStore(config.profilesDirs, join(config.dataDir, 'profiles'));
   const web = new WebFetcher({ userAgent: config.userAgent, logger, fetch: o.fetch, requestsPerSecondPerHost: config.web.requestsPerSecondPerHost, maxBytes: config.web.maxBytes });
-  return new LookThemUp({ config, storage, providers, orchestrator, profiles, web, logger });
+  return new LookThemUp({ config, storage, providers, orchestrator, suppression, profiles, web, logger });
 }

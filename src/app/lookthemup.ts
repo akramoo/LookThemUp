@@ -11,7 +11,7 @@ import type { WebFetcher } from '../extraction/web.js';
 import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
-import { nameKey, nameSimilarity, normalizeName, sameName } from '../normalization/names.js';
+import { companyMatches, nameSimilarity, sameName } from '../normalization/names.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
@@ -19,6 +19,7 @@ import type { Provider } from '../providers/types.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
+import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { appointmentEvidence, backgroundClaim, backgroundEvidence, findMention } from '../verification/evidence.js';
 import { bestStatus, computeStatus } from '../verification/status.js';
@@ -37,6 +38,7 @@ export interface LookThemUpDeps {
   storage: Storage;
   providers: Provider[];
   orchestrator: Orchestrator;
+  suppression: SuppressionList;
   profiles: ProfileStore;
   web: WebFetcher;
   logger: Logger;
@@ -115,7 +117,8 @@ export class LookThemUp {
     if (!r.company) {
       return { company: null, providerReports: r.reports, warnings: ['No provider returned this company.'] };
     }
-    return { company: stripHints(r.company), providerReports: r.reports, warnings: [] as string[] };
+    const warnings = r.hiddenOfficers ? [SuppressionList.warning(r.hiddenOfficers)] : [];
+    return { company: stripHints(r.company), providerReports: r.reports, warnings };
   }
 
   /** A person from a Result Set, or fresh lookup by name (namesakes are returned separately, never merged). */
@@ -226,7 +229,8 @@ export class LookThemUp {
     }
 
     // 1. Re-check registries & other sources for the same appointments.
-    const { records, reports } = await this.deps.orchestrator.personAppointments(person.fullName, { countries: input.countries ?? person.countries, providers: input.providers });
+    const { records: rechecked, reports } = await this.deps.orchestrator.personAppointments(person.fullName, { countries: input.countries ?? person.countries, providers: input.providers });
+    const { kept: records } = this.deps.suppression.hideRecords(rechecked);
     const otherAppointments: Array<{ fullName: string; role: string; company: string; provider: string; sourceUrl?: string; note: string }> = [];
     for (const appt of person.appointments) {
       const key = companyKey({ company: appt.company });
@@ -329,23 +333,10 @@ export class LookThemUp {
   }
 
   /** Removes a person from every stored Result Set and adds them to the Suppression List. */
-  forget(input: { name: string; company?: string; note?: string }) {
-    const key = nameKey(input.name);
-    let removed = 0;
-    for (const rs of this.deps.storage.allResultSets()) {
-      const before = rs.people.length;
-      rs.people = rs.people.filter(
-        (p) => !(p.sourcedNames.some((n) => nameKey(n) === key || sameName(n, input.name)) && (!input.company || p.appointments.some((a) => companyMatches(a.company, input.company!)))),
-      );
-      for (const c of rs.companies) {
-        c.officers = c.officers.filter((o) => !(nameKey(o.fullName) === key || sameName(o.fullName, input.name)));
-      }
-      removed += before - rs.people.length;
-      this.deps.storage.saveResultSet(rs);
-    }
-    this.deps.storage.addSuppression({ nameKey: key, companyKey: input.company, displayName: input.name, createdAt: nowIso(), note: input.note });
+  forget(input: RemovalRequest) {
+    const { removedPeople } = this.deps.suppression.forget(input);
     return {
-      removedPeople: removed,
+      removedPeople,
       suppressed: { name: input.name, company: input.company },
       note: input.company
         ? 'Future results hide this name at this company.'
@@ -354,7 +345,7 @@ export class LookThemUp {
   }
 
   listSuppression() {
-    return this.deps.storage.listSuppression();
+    return this.deps.suppression.list();
   }
 
   private personFromResultSet(resultSetId: string, personId: string): { person: Person; rs: ResultSet } {
@@ -363,12 +354,6 @@ export class LookThemUp {
     if (!person) throw new LookThemUpError('NOT_FOUND', `Person ${personId} not in Result Set ${resultSetId}`);
     return { person, rs };
   }
-}
-
-function companyMatches(c: { name: string; registrationNumber?: string }, q: string): boolean {
-  const qq = q.replace(/\s/g, '');
-  if (/^\d{9}/.test(qq)) return c.registrationNumber === qq.slice(0, 9);
-  return normalizeName(c.name).includes(normalizeName(q)) || nameSimilarity(c.name, q).score >= 0.85;
 }
 
 function safe<T>(f: () => T): T | undefined {

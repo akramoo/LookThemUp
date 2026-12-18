@@ -13,6 +13,7 @@ import { resolveIndustries } from '../normalization/industries.js';
 import { nameKey, sameName, searchVariants } from '../normalization/names.js';
 import { resolveRoles } from '../normalization/roles.js';
 import type { Storage } from '../storage/db.js';
+import { SuppressionList } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { meetsStatus } from '../verification/status.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
@@ -23,6 +24,7 @@ export interface OrchestratorDeps {
   config: AppConfig;
   providers: Provider[];
   storage: Storage;
+  suppression: SuppressionList;
   logger: Logger;
 }
 
@@ -269,7 +271,7 @@ export class Orchestrator {
   }
 
   /** Company profile from every provider that can fetch one, merged with conflicts kept. */
-  async getCompany(registrationNumber: string, countries: string[] = ['FR'], only?: string[]): Promise<{ company: Company | null; reports: ProviderReport[] }> {
+  async getCompany(registrationNumber: string, countries: string[] = ['FR'], only?: string[]): Promise<{ company: Company | null; reports: ProviderReport[]; hiddenOfficers: number }> {
     const { chosen, reports } = this.select('getCompany', countries, only);
     const found: Company[] = [];
     await Promise.all(
@@ -284,7 +286,8 @@ export class Orchestrator {
         }
       }),
     );
-    return { company: mergeCompanies(found)[0] ?? null, reports };
+    const { companies, hidden } = this.deps.suppression.hideCompanyOfficers(mergeCompanies(found));
+    return { company: companies[0] ?? null, reports, hiddenOfficers: hidden };
   }
 
   /** All Officer Records of a person from providers that can list appointments. */
@@ -330,11 +333,9 @@ export class Orchestrator {
       keep?: (person: Person) => boolean;
     },
   ): ResultSet {
-    const suppression = this.deps.storage.listSuppression();
-    const isSuppressed = (name: string, company?: string) =>
-      suppression.some((s) => s.nameKey === nameKey(name) && (!s.companyKey || (company !== undefined && s.companyKey === company)));
-    const kept = records.filter((r) => !isSuppressed(r.fullName, r.company.registrationNumber ?? r.company.name));
-    const suppressedCount = records.length - kept.length;
+    const { kept, hidden: hiddenRecords } = this.deps.suppression.hideRecords(records);
+    const { companies: shownCompanies, hidden: hiddenOfficers } = this.deps.suppression.hideCompanyOfficers(companies);
+    const suppressedCount = hiddenRecords + hiddenOfficers;
 
     let people = clusterPeople(kept, { freshnessDays: this.deps.config.verification.freshnessDays, evidenceByAppointment: o.evidenceByAppointment });
     if (o.claimsFor) for (const p of people) p.claims = o.claimsFor(p);
@@ -354,7 +355,7 @@ export class Orchestrator {
       warnings.push(`Showing ${o.limit} of ${people.length} people; use page or limit for more.`);
       people = people.slice(0, o.limit);
     }
-    if (suppressedCount) warnings.push(`${suppressedCount} record(s) hidden by the Suppression List.`);
+    if (suppressedCount) warnings.push(SuppressionList.warning(suppressedCount));
     if (records.some((r) => r.commercialReuseOpposed)) {
       warnings.push('Some companies/officers are flagged as opposed to commercial reuse of their data (prospecting). Do not use those records for commercial outreach.');
     }
@@ -368,7 +369,7 @@ export class Orchestrator {
       query: stripHints(query) as Record<string, unknown>,
       profile: o.profile,
       people,
-      companies: stripHints(companies),
+      companies: stripHints(shownCompanies),
       providerReports: reports.sort((a, b) => a.provider.localeCompare(b.provider)),
       warnings: [...new Set(warnings)],
       excludedCount: excluded,
