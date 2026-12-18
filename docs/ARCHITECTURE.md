@@ -4,7 +4,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 ```
             ┌──────────── CLI (src/cli) ───────────┐   ┌──── MCP server (src/mcp) ────┐
-            │ commander; text via src/rendering    │   │ 15 generic tools, Zod schemas│
+            │ commander; text via src/rendering    │   │ 15 tools, typed outputs      │
             └──────────────────┬───────────────────┘   └──────────────┬───────────────┘
                                └──────────── LookThemUp services ─────┘
                                           (src/app/lookthemup.ts)

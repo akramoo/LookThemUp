@@ -24,4 +24,4 @@
 - **`sourceKind`** for `verify_person` and seed candidates:
   - `company_website`, `press`, `knowledge_base`, `registry`, `other`
   - `interview`, `self_published`, `network_membership`: the only kinds that can carry Self-Identification
-- **Size limits**: tool responses cap people at `maxPeople` (default 25). Export the Result Set for everything.
+- **Size limits**: tools that return a Result Set cap people and companies at `maxResults` (default 25). Export the Result Set for everything.

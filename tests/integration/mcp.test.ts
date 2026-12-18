@@ -1,6 +1,7 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMcpServer } from '../../src/mcp/server.js';
+import { TOOLS } from '../../src/mcp/tools.js';
 import { defaultRoutes } from '../fixtures/routes.js';
 import { fakeFetch, makeApp } from '../helpers.js';
 
@@ -17,6 +18,9 @@ const EXPECTED_TOOLS = [
   'check_provider_status',
   'get_country_coverage',
   'export_search_results',
+  'list_research_profiles',
+  'save_research_profile',
+  'forget_person',
 ];
 
 let close: (() => Promise<void>) | undefined;
@@ -58,7 +62,7 @@ describe('MCP server', () => {
 
   it('search_people returns a validated, attributed Result Set', async () => {
     const { client } = await connect();
-    const r = await call(client, 'search_people', { countries: ['FR'], roles: ['CEO'], maxPeople: 2 });
+    const r = await call(client, 'search_people', { countries: ['FR'], roles: ['CEO'], maxResults: 2 });
     expect(r.isError).toBeFalsy();
     const rs = r.structuredContent!;
     expect(rs.id).toMatch(/^rs_/);
@@ -74,11 +78,17 @@ describe('MCP server', () => {
     expect(r.isError).toBe(true);
   });
 
-  it('returns structured errors from services', async () => {
+  it.each([
+    ['export_search_results', { resultSetId: 'rs_nope', format: 'csv' }, 'NOT_FOUND'],
+    ['get_person_profile', { resultSetId: 'rs_nope', personId: 'p_nope' }, 'NOT_FOUND'],
+    ['check_provider_status', { providers: ['nope'] }, 'INVALID_INPUT'],
+    ['get_country_coverage', { country: 'Atlantis' }, 'INVALID_INPUT'],
+    ['list_research_profiles', { name: 'nope' }, 'NOT_FOUND'],
+  ])('%s returns a structured error from the service', async (tool, args, code) => {
     const { client } = await connect();
-    const r = await call(client, 'export_search_results', { resultSetId: 'rs_nope', format: 'csv' });
+    const r = await call(client, tool, args);
     expect(r.isError).toBe(true);
-    expect(JSON.parse(r.content[0]!.text).error.code).toBe('NOT_FOUND');
+    expect(JSON.parse(r.content[0]!.text).error).toMatchObject({ code, message: expect.any(String) });
   });
 
   it('runs a research profile with agent-supplied candidates, then verifies and exports', async () => {
@@ -98,29 +108,29 @@ describe('MCP server', () => {
       sources: [{ url: 'https://members.example.test/p/karim', sourceKind: 'network_membership', confirmedSelfIdentification: true }],
     });
     expect(v.isError).toBeFalsy();
-    expect(v.structuredContent!.data.person.claims[0].status).toBe('supported');
+    expect(v.structuredContent!.person.claims[0].status).toBe('supported');
 
     const exp = await call(client, 'export_search_results', { resultSetId: rs.id, format: 'csv' });
-    expect(exp.structuredContent!.data.content).toContain('network_membership:https://members.example.test/p/karim');
+    expect(exp.structuredContent!.content).toContain('network_membership:https://members.example.test/p/karim');
   });
 
   it('coverage, providers and status tools', async () => {
     const { client } = await connect();
     const cov = await call(client, 'get_country_coverage', { country: 'France' });
-    expect(cov.structuredContent!.data[0].providers.map((p: { id: string }) => p.id)).toEqual(['recherche-entreprises', 'inpi', 'wikidata']);
+    expect(cov.structuredContent!.countries[0].providers.map((p: { id: string }) => p.id)).toEqual(['recherche-entreprises', 'inpi', 'wikidata']);
     const dz = await call(client, 'get_country_coverage', { country: 'Algérie' });
-    expect(dz.structuredContent!.data[0].note).toMatch(/No national registry adapter/);
+    expect(dz.structuredContent!.countries[0].note).toMatch(/No national registry adapter/);
     const list = await call(client, 'list_providers');
-    expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'inpi')).toMatchObject({ configured: false, integrationStatus: 'documentation-verified' });
+    expect(list.structuredContent!.providers.find((p: { id: string }) => p.id === 'inpi')).toMatchObject({ configured: false, integrationStatus: 'documentation-verified' });
     // Capabilities are the optional operations a Provider implements, under the method names.
-    expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'inpi').capabilities).toEqual({
+    expect(list.structuredContent!.providers.find((p: { id: string }) => p.id === 'inpi').capabilities).toEqual({
       searchCompanies: true,
       getCompany: true,
       searchPeople: false,
       getPersonAppointments: false,
       officersForCompanies: true,
     });
-    expect(list.structuredContent!.data.find((p: { id: string }) => p.id === 'wikidata').capabilities).toEqual({
+    expect(list.structuredContent!.providers.find((p: { id: string }) => p.id === 'wikidata').capabilities).toEqual({
       searchCompanies: false,
       getCompany: false,
       searchPeople: true,
@@ -128,7 +138,7 @@ describe('MCP server', () => {
       officersForCompanies: true,
     });
     const status = await call(client, 'check_provider_status', { providers: ['inpi'] });
-    expect(status.structuredContent!.data[0]).toMatchObject({ provider: 'inpi', status: 'not_configured' });
+    expect(status.structuredContent!.providers[0]).toMatchObject({ provider: 'inpi', status: 'not_configured' });
   });
 
   it('person, company, history and executive appointment tools', async () => {
@@ -136,7 +146,7 @@ describe('MCP server', () => {
     const person = await call(client, 'get_person_profile', { name: 'Yasmine Fictif', countries: ['FR'] });
     expect(person.structuredContent!.people[0].fullName).toBe('Yasmine Fictif');
     const company = await call(client, 'get_company_profile', { registrationNumber: '900000001' });
-    expect(company.structuredContent!.data.company.name).toBe('EXEMPLE LOGICIEL');
+    expect(company.structuredContent!.company.name).toBe('EXEMPLE LOGICIEL');
     const hist = await call(client, 'get_professional_history', { name: 'Karim Exemple' });
     expect(hist.isError).toBeFalsy();
     expect(hist.structuredContent!.people.length).toBeGreaterThanOrEqual(2); // namesakes kept apart
@@ -148,6 +158,49 @@ describe('MCP server', () => {
     const { client } = await connect();
     await call(client, 'search_people', { countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
     const f = await call(client, 'forget_person', { name: 'Yasmine Fictif' });
-    expect(f.structuredContent!.data.removedPeople).toBe(1);
+    expect(f.structuredContent!.removedPeople).toBe(1);
+  });
+
+  it('verify_person asks the caller to choose between namesakes', async () => {
+    const { client } = await connect();
+    const v = await call(client, 'verify_person', { name: 'Karim Exemple' });
+    expect(v.isError).toBeFalsy();
+    expect(v.structuredContent).toMatchObject({ status: 'ambiguous', candidates: expect.any(Array) });
+    expect(v.structuredContent!.candidates.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('every tool has a typed output schema that its response satisfies', async () => {
+    const { client } = await connect();
+    const search = await call(client, 'search_people', { countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'], maxResults: 3 });
+    const rs = search.structuredContent!;
+    const personRef = { resultSetId: rs.id, personId: rs.people[0].id };
+    const samples: Array<[string, Record<string, unknown>]> = [
+      ['search_people', { countries: ['FR'], roles: ['CEO'] }],
+      ['search_companies', { name: 'EXEMPLE', countries: ['FR'] }],
+      ['get_person_profile', personRef],
+      ['get_company_profile', { registrationNumber: '900000001' }],
+      ['get_company_profile', { registrationNumber: '999999999' }],
+      ['get_professional_history', { name: 'Karim Exemple' }],
+      ['get_executive_appointments', { name: 'Karim Exemple', company: '900000002' }],
+      ['run_research_profile', { profile: 'arab-business-leaders-france', candidates: [{ name: 'Karim Exemple', sourceUrl: 'https://news.example.test/interview', sourceKind: 'interview' }] }],
+      ['verify_person', personRef],
+      ['verify_person', { name: 'Karim Exemple' }],
+      ['list_providers', {}],
+      ['check_provider_status', { providers: ['inpi'] }],
+      ['get_country_coverage', { country: 'France' }],
+      ['export_search_results', { resultSetId: rs.id, format: 'json' }],
+      ['list_research_profiles', {}],
+      ['list_research_profiles', { name: 'arab-business-leaders-france' }],
+      ['save_research_profile', { profile: { name: 'test-profile' } }],
+      ['forget_person', { name: 'Yasmine Fictif' }],
+    ];
+    for (const [name, args] of samples) {
+      const r = await call(client, name, args);
+      expect(r.isError, `${name} ${JSON.stringify(args)}: ${r.content[0]?.text}`).toBeFalsy();
+      const output = TOOLS.find((t) => t.name === name)!.output;
+      const parsed = output.safeParse(r.structuredContent);
+      expect(parsed.success, `${name}: ${parsed.error?.message}`).toBe(true);
+    }
+    expect(new Set(samples.map(([name]) => name))).toEqual(new Set(TOOLS.map((t) => t.name)));
   });
 });
