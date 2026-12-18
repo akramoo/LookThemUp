@@ -102,7 +102,7 @@ Any MCP client that can launch a stdio server works. The command is `node <path>
 | `list_research_profiles`, `save_research_profile` | Manage profiles |
 | `forget_person` | Removal on request (delete + suppress) |
 
-Every tool has a Zod input schema and an output schema. Errors come back as `isError` with a body of the form `{ error: { code, message, hint, provider } }`. Responses are capped at `maxPeople` (default 25), and `truncated` says how many people exist in total. For more, use `export_search_results`.
+Every tool has a Zod input schema and a typed output schema, and the structured output is the result itself (no `ok`/`data` envelope). Errors come back as `isError` with a body of the form `{ error: { code, message, hint, provider } }`. Tools that return a Result Set cap it at `maxResults` (default 25), for people and companies each, and `truncated` says how many exist in total. For more, use `export_search_results`.
 
 ## Pappers official MCP server
 
