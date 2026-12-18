@@ -70,6 +70,6 @@ export function computeStatus(i: StatusInput): { status: VerificationStatus; rea
     reasons.push(`Independently supported by: ${[...independent].join(', ')}.`);
     return { status: 'corroborated', reasons };
   }
-  reasons.push('No independent (non-registry-lineage) source yet; Pappers/OpenCorporates-style aggregators of the RNE would not count.');
+  reasons.push('No independent (non-registry-lineage) source yet.');
   return { status: 'confirmed', reasons };
 }

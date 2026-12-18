@@ -371,7 +371,7 @@ function renderReports(reports: ResultSet['providerReports']): string {
   return (
     'Providers:\n' +
     reports
-      .map((r) => `  ${r.provider}: ${r.status} (${r.resultCount})${r.unsupportedFilters.length ? ` ignored: ${r.unsupportedFilters.join(', ')}` : ''}${r.error ? ` — ${r.error.code}: ${r.error.message}${r.error.hint ? ` (${r.error.hint})` : ''}` : ''}${r.notes.length ? `\n    ${r.notes.join('\n    ')}` : ''}`)
+      .map((r) => `  ${r.provider}: ${r.status} (${r.resultCount})${r.unsupportedFilters.length ? ` ignored: ${r.unsupportedFilters.join(', ')}` : ''}${r.error && r.status !== 'skipped' ? ` — ${r.error.code}: ${r.error.message}${r.error.hint ? ` (${r.error.hint})` : ''}` : ''}${r.notes.length ? `\n    ${r.notes.join('\n    ')}` : ''}`)
       .join('\n') +
     '\n'
   );
