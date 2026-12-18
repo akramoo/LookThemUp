@@ -170,14 +170,14 @@ export function jaroWinkler(a: string, b: string): number {
   return jaro + prefix * 0.1 * (1 - jaro);
 }
 
-export interface NameSimilarity {
+interface NameSimilarity {
   score: number;
   exact: boolean;
   skeletonEqual: boolean;
 }
 
 /** Similarity of two full names, insensitive to token order, accents and common transliterations. */
-export function nameSimilarity(a: string, b: string): NameSimilarity {
+function nameSimilarity(a: string, b: string): NameSimilarity {
   const ka = nameKey(a);
   const kb = nameKey(b);
   const exact = ka === kb;
@@ -188,17 +188,66 @@ export function nameSimilarity(a: string, b: string): NameSimilarity {
   return { score, exact, skeletonEqual };
 }
 
-/**
- * "Same name" for Strong Identifier purposes: one name's tokens are contained in the other's,
- * sharing at least two tokens (registries list every given name, other sources only the usual one).
- */
-export function sameName(a: string, b: string): boolean {
+/** Registries list every given name, other sources only the usual one: one name's tokens contained in the other's, two tokens at least. */
+function tokensContained(a: string, b: string): boolean {
   const ta = new Set(nameTokens(a));
   const tb = new Set(nameTokens(b));
   const [small, big] = ta.size <= tb.size ? [ta, tb] : [tb, ta];
   if (small.size < 2) return false;
   for (const t of small) if (!big.has(t)) return false;
   return true;
+}
+
+// ---------- match intents ----------
+//
+// Callers ask a question ("is this the same person name?"), never compare a raw score. Every
+// threshold lives here, one per decision that differs on purpose.
+
+/** A result for a searched name: loose, because the search already narrowed by registry query. */
+const SEARCH_HIT_MIN_SCORE = 0.88;
+/** Looking a person up by name, or re-checking a known appointment against another source. */
+const SAME_PERSON_NAME_MIN_SCORE = 0.9;
+/** Two Persons that stay separate but are worth flagging. Never a merge (Strong Identifier only). */
+const POSSIBLE_SAME_PERSON_MIN_SCORE = 0.88;
+/** A company name against a query that is not a substring of it. */
+const SAME_COMPANY_MIN_SCORE = 0.85;
+
+/**
+ * Same name or same name key: the Strong Identifier name test (with a birth month), cross-referencing
+ * by company and Suppression List matching. Exact, no scoring.
+ */
+export function isSameName(a: string, b: string): boolean {
+  return nameKey(a) === nameKey(b) || tokensContained(a, b);
+}
+
+/** The name of a looked-up or re-checked person matches the one we hold: same name, or a transliteration/accent variant. */
+export function isSamePersonName(a: string, b: string): boolean {
+  return isSameName(a, b) || nameSimilarity(a, b).score >= SAME_PERSON_NAME_MIN_SCORE;
+}
+
+/** A provider result belongs to a searched name, given the search's spelling variants. */
+export function isSearchNameHit(variants: string[], name: string): boolean {
+  return variants.some((v) => nameSimilarity(v, name).score >= SEARCH_HIT_MIN_SCORE);
+}
+
+export interface PossibleSamePerson {
+  /** `same-name`: identical or contained names. `similar-name`: a spelling variant. */
+  kind: 'same-name' | 'similar-name';
+  score: number;
+  skeletonEqual: boolean;
+}
+
+/** Candidate Match intent: are two separate Persons similar enough to flag? `undefined` when they are not. */
+export function possibleSamePerson(a: string, b: string): PossibleSamePerson | undefined {
+  const sim = nameSimilarity(a, b);
+  if (isSameName(a, b)) return { kind: 'same-name', score: sim.score, skeletonEqual: sim.skeletonEqual };
+  if (sim.score < POSSIBLE_SAME_PERSON_MIN_SCORE) return undefined;
+  return { kind: 'similar-name', score: sim.score, skeletonEqual: sim.skeletonEqual };
+}
+
+/** A company name answers a query: it contains it, or spells it closely. */
+export function isSameCompany(name: string, query: string): boolean {
+  return normalizeName(name).includes(normalizeName(query)) || nameSimilarity(name, query).score >= SAME_COMPANY_MIN_SCORE;
 }
 
 // ---------- companies ----------
@@ -213,7 +262,7 @@ export function sirenOf(reference: string): string | undefined {
 export function companyMatches(company: { name: string; registrationNumber?: string }, reference: string): boolean {
   const siren = sirenOf(reference);
   if (siren) return company.registrationNumber?.replace(/\s/g, '') === siren;
-  return normalizeName(company.name).includes(normalizeName(reference)) || nameSimilarity(company.name, reference).score >= 0.85;
+  return isSameCompany(company.name, reference);
 }
 
 // ---------- curated variants ----------

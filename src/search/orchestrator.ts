@@ -10,7 +10,7 @@ import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries, resolveFrenchRegion } from '../normalization/geo.js';
 import { resolveIndustries } from '../normalization/industries.js';
-import { nameKey, sameName, searchVariants } from '../normalization/names.js';
+import { isSameName, searchVariants } from '../normalization/names.js';
 import { resolveRoles } from '../normalization/roles.js';
 import type { Storage } from '../storage/db.js';
 import { SuppressionList } from '../suppression/index.js';
@@ -229,7 +229,7 @@ export class Orchestrator {
       const started = Date.now();
       try {
         const found = await p.officersForCompanies(companies, { logger: this.deps.logger });
-        const matching = found.filter((f) => records.some((r) => companyKey(r) === companyKey(f) && (sameName(r.fullName, f.fullName) || nameKey(r.fullName) === nameKey(f.fullName))));
+        const matching = found.filter((f) => records.some((r) => companyKey(r) === companyKey(f) && isSameName(r.fullName, f.fullName)));
         for (const m of matching) m.hints = { ...m.hints, corroborationOnly: true };
         records.push(...matching);
         const existing = reports.find((r) => r.provider === d.id);

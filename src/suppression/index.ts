@@ -8,7 +8,7 @@
  */
 import type { Company, OfficerRecord, ResultSet } from '../core/domain.js';
 import { nowIso } from '../core/ids.js';
-import { companyMatches, nameKey, normalizeName, sameName, sirenOf } from '../normalization/names.js';
+import { companyMatches, isSameName, nameKey, normalizeName, sirenOf } from '../normalization/names.js';
 import type { Storage, SuppressionEntry } from '../storage/db.js';
 
 export interface RemovalRequest {
@@ -81,7 +81,7 @@ export class SuppressionList {
 
 /** A name-only entry hides everyone with that name; a company entry hides the name only at that company. */
 function hits(entry: SuppressionEntry, names: string[], companies: CompanyRef[]): boolean {
-  const nameHit = names.some((n) => nameKey(n) === entry.nameKey || sameName(n, entry.nameKey));
+  const nameHit = names.some((n) => nameKey(n) === entry.nameKey || isSameName(n, entry.nameKey));
   if (!nameHit) return false;
   return !entry.companyKey || companies.some((c) => companyMatches(c, entry.companyKey!));
 }

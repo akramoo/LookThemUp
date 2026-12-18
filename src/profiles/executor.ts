@@ -11,7 +11,7 @@ import { LookThemUpError, toStructuredError } from '../core/errors.js';
 import { nowIso, stableId } from '../core/ids.js';
 import { extractListing, type FetchedPage, type WebFetcher } from '../extraction/web.js';
 import { resolveIndustries } from '../normalization/industries.js';
-import { nameSimilarity } from '../normalization/names.js';
+import { isSameCompany, isSamePersonName } from '../normalization/names.js';
 import { categorizeRoleLabel } from '../normalization/roles.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
@@ -137,9 +137,9 @@ export class ProfileExecutor {
           prev.error ??= rep.error;
         }
       }
-      let matches = r.records.filter((rec) => nameSimilarity(c.name, rec.fullName).score >= 0.9);
+      let matches = r.records.filter((rec) => isSamePersonName(c.name, rec.fullName));
       if (c.company) {
-        const atCompany = matches.filter((m) => nameSimilarity(c.company!, m.company.name).score >= 0.8);
+        const atCompany = matches.filter((m) => isSameCompany(m.company.name, c.company!));
         if (atCompany.length) matches = atCompany;
       }
       if (!matches.length) {

@@ -11,7 +11,7 @@ import type { WebFetcher } from '../extraction/web.js';
 import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
-import { companyMatches, nameSimilarity, sameName } from '../normalization/names.js';
+import { companyMatches, isSamePersonName } from '../normalization/names.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
@@ -234,7 +234,7 @@ export class LookThemUp {
     const otherAppointments: Array<{ fullName: string; role: string; company: string; provider: string; sourceUrl?: string; note: string }> = [];
     for (const appt of person.appointments) {
       const key = companyKey({ company: appt.company });
-      const matching = records.filter((r) => companyKey(r) === key && (sameName(r.fullName, person.fullName) || nameSimilarity(r.fullName, person.fullName).score >= 0.92));
+      const matching = records.filter((r) => companyKey(r) === key && isSamePersonName(r.fullName, person.fullName));
       for (const m of matching) {
         if (!appt.sources.some((s) => s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl)) appt.sources.push(m.provenance);
         else appt.sources = appt.sources.map((s) => (s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl ? m.provenance : s));
