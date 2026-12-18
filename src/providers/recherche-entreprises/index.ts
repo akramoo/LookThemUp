@@ -32,7 +32,7 @@ export const RECHERCHE_ENTREPRISES_DESCRIPTOR: ProviderDescriptor = {
     companies: ['name', 'registrationNumber', 'countries', 'regions', 'departements', 'postalCodes', 'industries', 'keywords', 'status', 'companySize'],
   },
   dataFields: ['siren', 'name', 'naf', 'status', 'creationDate', 'headquarters', 'sizeBand', 'officers(name, role)'],
-  rateLimit: { requestsPerSecond: 7, concurrency: 3, notes: '7 req/s per IP, 30 req/s per ASN; 429 with Retry-After.' },
+  rateLimit: { requestsPerSecond: 6, concurrency: 3, notes: 'The API allows 7 req/s per IP and 30 req/s per ASN (429 with Retry-After); we stay at 6 to keep a margin.' },
   integrationStatus: 'live-tested',
   license: 'Licence Ouverte 2.0 (Etalab). Officer data originates from the INPI RNE, whose personal-data reuse conditions apply.',
   limitations: [

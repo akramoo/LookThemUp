@@ -8,7 +8,7 @@ import robotsParser from 'robots-parser';
 import { LookThemUpError } from '../core/errors.js';
 import { nowIso } from '../core/ids.js';
 import type { Logger } from '../logging/index.js';
-import type { FetchLike } from './http.js';
+import { errorCodeForStatus, parseRetryAfter, type FetchLike } from './http.js';
 import { RateLimiter } from './rate-limiter.js';
 
 export interface FetchedPage {
@@ -42,21 +42,7 @@ export class WebFetcher {
   }
 
   async fetchPage(rawUrl: string): Promise<FetchedPage> {
-    let url: URL;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      throw new LookThemUpError('INVALID_INPUT', `Not a valid URL: ${rawUrl}`);
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new LookThemUpError('INVALID_INPUT', `Only http(s) URLs are fetched: ${rawUrl}`);
-    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|\[::1\])/.test(url.hostname)) {
-      throw new LookThemUpError('INVALID_INPUT', `Refusing to fetch a private-network address: ${url.hostname}`);
-    }
-    if (/(^|\.)linkedin\.com$/.test(url.hostname)) {
-      throw new LookThemUpError('ROBOTS_DISALLOWED', 'LinkedIn forbids automated collection of profiles; LookThemUp does not fetch it.', {
-        hint: 'Cite the LinkedIn URL as a profile link instead, or use another public source.',
-      });
-    }
+    const url = requireFetchableUrl(rawUrl);
     const robots = await this.robotsFor(url);
     if (robots && robots.isAllowed(url.toString(), this.opts.userAgent) === false) {
       throw new LookThemUpError('ROBOTS_DISALLOWED', `robots.txt of ${url.host} disallows fetching ${url.pathname}`, {
@@ -89,8 +75,9 @@ export class WebFetcher {
     if (res.status === 401 || res.status === 403) {
       throw new LookThemUpError('ACCESS_DENIED', `${url} requires access we do not have (HTTP ${res.status}); not bypassing it.`);
     }
-    if (res.status === 429) throw new LookThemUpError('RATE_LIMITED', `${url} is rate limiting us (HTTP 429).`);
-    if (!res.ok) throw new LookThemUpError(res.status === 404 ? 'NOT_FOUND' : 'UPSTREAM_ERROR', `HTTP ${res.status} for ${url}`);
+    if (!res.ok) {
+      throw new LookThemUpError(errorCodeForStatus(res.status), `HTTP ${res.status} for ${url}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers.get('retry-after')) });
+    }
     return res;
   }
 
@@ -122,6 +109,26 @@ export class WebFetcher {
     }
     return l;
   }
+}
+
+/** The URL when it is public http(s) and not a site that forbids automated collection. Throws otherwise. */
+function requireFetchableUrl(rawUrl: string): URL {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new LookThemUpError('INVALID_INPUT', `Not a valid URL: ${rawUrl}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new LookThemUpError('INVALID_INPUT', `Only http(s) URLs are fetched: ${rawUrl}`);
+  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|\[::1\])/.test(url.hostname)) {
+    throw new LookThemUpError('INVALID_INPUT', `Refusing to fetch a private-network address: ${url.hostname}`);
+  }
+  if (/(^|\.)linkedin\.com$/.test(url.hostname)) {
+    throw new LookThemUpError('ROBOTS_DISALLOWED', 'LinkedIn forbids automated collection of profiles; LookThemUp does not fetch it.', {
+      hint: 'Cite the LinkedIn URL as a profile link instead, or use another public source.',
+    });
+  }
+  return url;
 }
 
 async function readCapped(res: Response, max: number): Promise<string> {

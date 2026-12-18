@@ -15,7 +15,7 @@ import { PROVIDER_ID, toCompany, type InpiCompany, type RoleCodes } from './mapp
 
 const BASE = 'https://registre-national-entreprises.inpi.fr';
 
-const INPI_DESCRIPTOR: ProviderDescriptor = {
+export const INPI_DESCRIPTOR: ProviderDescriptor = {
   id: PROVIDER_ID,
   name: 'INPI — Registre national des entreprises (RNE)',
   website: 'https://data.inpi.fr',
@@ -115,7 +115,7 @@ export class InpiProvider implements Provider {
               status,
               hint: 'Check INPI_USERNAME/INPI_PASSWORD, and that API access was granted to the account under "Mes accès API / SFTP" on data.inpi.fr.',
             })
-          : classifyStatus('inpi', status, body, null),
+          : classifyStatus(PROVIDER_ID, status, body, null),
     });
     if (!res.token) throw new LookThemUpError('BAD_RESPONSE', 'INPI login returned no token', { provider: PROVIDER_ID });
     this.token = res.token;
@@ -126,7 +126,7 @@ export class InpiProvider implements Provider {
     for (let attempt = 0; ; attempt++) {
       const token = await this.login();
       try {
-        // No caching across tokens: the URL carries no credential, so cache is safe.
+        // The cache key is the URL alone, so a cached answer is reused after a new login. That is safe: the token travels in a header, never in the URL.
         return await this.http.getJson<T>(url, {
           headers: { Authorization: `Bearer ${token}` },
           classify: (status, body) =>
@@ -138,7 +138,7 @@ export class InpiProvider implements Provider {
                     status,
                     hint: 'Your account may not have API access granted yet (request it on data.inpi.fr).',
                   })
-                : classifyStatus('inpi', status, body, null),
+                : classifyStatus(PROVIDER_ID, status, body, null),
         });
       } catch (err) {
         if (attempt === 0 && err instanceof LookThemUpError && err.code === 'AUTH_FAILED') {

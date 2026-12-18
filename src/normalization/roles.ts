@@ -48,6 +48,13 @@ export function rolesAnsweringSearch(requested: RoleCategory[]): Set<RoleCategor
   return answering;
 }
 
+const EXECUTIVE_ROLES: ReadonlySet<RoleCategory> = new Set(['ceo', 'managing_director', 'deputy_ceo', 'founder', 'chair', 'executive', 'board_member']);
+
+/** Whether a Role Category is an executive or board role (what `executiveOnly` keeps; auditors and the rest are left out). */
+export function isExecutiveRole(category: RoleCategory): boolean {
+  return EXECUTIVE_ROLES.has(category);
+}
+
 /** Registry role labels (French RNE "qualité", English titles) -> Role Category. Order matters. */
 const LABEL_RULES: Array<[RegExp, RoleCategory]> = [
   [/commissaire aux comptes|auditor/, 'auditor'],

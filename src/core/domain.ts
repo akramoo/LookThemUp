@@ -50,6 +50,11 @@ export interface MatchHints {
   corroborationOnly?: boolean;
 }
 
+/** The value without the in-memory `hints` (birth month/year) that must never leave the app. The one place hints are removed. */
+export function stripHints<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
+}
+
 export const OfficerRecord = z.object({
   id: z.string(),
   personKind: z.enum(['natural', 'legal']),

@@ -22,11 +22,11 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 | Folder | Responsibility |
 |---|---|
-| `src/core` | Domain model (Zod schemas: Officer Record, Appointment, Person, Company, Evidence, Claim, Result Set), structured errors, ids |
+| `src/core` | Domain model (Zod schemas: Officer Record, Appointment, Person, Company, Evidence, Claim, Result Set), structured errors, ids, `stripHints` (the one place in-memory birth hints are removed) |
 | `src/config` | Environment variables (+ `.env`) and an optional YAML config, validated with Zod |
 | `src/logging` | Pino logger, always on stderr (stdout is the MCP channel) |
-| `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
-| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories, and which categories answer a search), registration numbers (SIREN/SIRET parsing), industries (alias table → NAF codes), geography (countries, groups, French regions) |
+| `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, the same HTTP-status-to-error rule as `HttpClient`, except that a 401 or 403 page is refused and never bypassed, per-host rate limit, HTML → text, listing extraction) |
+| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories, which categories answer a search, and which are executive roles), registration numbers (SIREN/SIRET parsing), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`), what adapters share (`translate.ts`: Officer Records from registry rows, errors as connection-check statuses) and the factory (`registry.ts`) |
 | `src/search` | Search Filter declarations (`filters.ts`: one home per filter) and the query schemas and CLI search flags derived from them; the orchestrator; the provider fan-out (`fanout.ts`); what counts as an answer to a search (`answers.ts`); Result Set assembly (`assembly.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), the one Verification Status computation (`status.ts`), and the verification module (`verify.ts`): page Evidence, Background Claims and re-check merging for `verify_person` and seed-first runs |
@@ -41,7 +41,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 Each adapter implements `Provider` (`src/providers/types.ts`):
 
-- `descriptor`: id, coverage countries, auth kind and env vars, supported filters, data fields, rate limit, licence, limitations, and integration status (`live-tested`, `documentation-verified` or `mocked`).
+- `descriptor`: id, coverage countries, auth kind and env vars, supported filters, data fields, rate limit (the factory builds the `HttpClient` from it, unless the config overrides it, and `list_providers` reports the limit in force), licence, limitations, and integration status (`live-tested`, `documentation-verified` or `mocked`).
 - `isConfigured()` and `checkConnection()`.
 - Optional operations. A Provider can do an operation exactly when it implements the method; `list_providers` and the coverage reports show this as `capabilities`, under the same names, and Provider selection reads the same answer (`supports()` in `types.ts`):
   - `searchCompanies`, `getCompany`

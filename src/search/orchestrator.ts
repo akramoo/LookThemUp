@@ -1,7 +1,10 @@
 /**
- * Search orchestration: normalises queries, runs each operation through the provider fan-out
- * (selection, failure isolation and ProviderReports live there), and hands what was found to Result
- * Set assembly (`assembly.ts`), which clusters, applies the Suppression List and stores the Result Set.
+ * Search orchestration: normalises queries and runs each operation (people search, company search,
+ * company profile, a person's appointments) through the provider fan-out, which owns selection,
+ * failure isolation and ProviderReports. It cross-references the people found against providers of
+ * other lineages and merges Company records. People and company searches then go to Result Set
+ * assembly (`assembly.ts`), which applies the Suppression List, clusters, verifies and stores the
+ * Result Set; company profiles hide suppressed officers here.
  */
 import type { Company, OfficerRecord, ProviderReport, ResultSet } from '../core/domain.js';
 import type { AppConfig } from '../config/index.js';
@@ -191,6 +194,18 @@ function corroborating(found: OfficerRecord[], records: OfficerRecord[]): Office
   return found.filter((f) => f.roleCategory !== 'other' && records.some((r) => companyKey(r) === companyKey(f) && isSameName(r.fullName, f.fullName)));
 }
 
+/** The fields on which Company records of one company disagree, with each source's value. */
+function disagreements(group: Company[]): Company['conflicts'] {
+  const out: Company['conflicts'] = [];
+  for (const field of ['name', 'status', 'creationDate'] as const) {
+    const vals = group
+      .map((c) => ({ value: c[field], provider: c.provenance[0]?.provider ?? '?', sourceUrl: c.provenance[0]?.sourceUrl }))
+      .filter((v) => v.value !== undefined && v.value !== 'unknown');
+    if (new Set(vals.map((v) => String(v.value).toLowerCase())).size > 1) out.push({ field, values: vals.map((v) => ({ ...v, value: String(v.value) })) });
+  }
+  return out;
+}
+
 /** Merges Company records with the same registration number; disagreeing fields become conflicts. */
 function mergeCompanies(list: Company[]): Company[] {
   const byKey = new Map<string, Company[]>();
@@ -201,13 +216,7 @@ function mergeCompanies(list: Company[]): Company[] {
   return [...byKey.values()].map((group) => {
     if (group.length === 1) return group[0]!;
     const base = { ...group[0]! };
-    const conflicts = [...base.conflicts];
-    for (const field of ['name', 'status', 'creationDate'] as const) {
-      const vals = group
-        .map((c) => ({ value: c[field], provider: c.provenance[0]?.provider ?? '?', sourceUrl: c.provenance[0]?.sourceUrl }))
-        .filter((v) => v.value !== undefined && v.value !== 'unknown');
-      if (new Set(vals.map((v) => String(v.value).toLowerCase())).size > 1) conflicts.push({ field, values: vals.map((v) => ({ ...v, value: String(v.value) })) });
-    }
+    const conflicts = [...base.conflicts, ...disagreements(group)];
     for (const c of group.slice(1)) {
       if (base.status === 'unknown') base.status = c.status;
       base.industryCodes = base.industryCodes.length ? base.industryCodes : c.industryCodes;
