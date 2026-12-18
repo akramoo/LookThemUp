@@ -41,6 +41,16 @@ describe('live: Recherche d’entreprises', () => {
     }
   });
 
+  it('finds a person it listed again by name, in a people search and in professional history', async () => {
+    const first = await app.searchPeople({ countries: ['FR'], registrationNumber: '322306440', roles: ['CEO'], providers: ['recherche-entreprises'], crossReference: false });
+    const name = first.people[0]!.fullName;
+    const byName = await app.searchPeople({ countries: ['FR'], name, providers: ['recherche-entreprises'], crossReference: false });
+    expect(byName.people.map((p) => p.fullName)).toContain(name);
+    const history = await app.getProfessionalHistory({ name, countries: ['FR'], providers: ['recherche-entreprises'] });
+    expect(history.people.map((p) => p.fullName)).toContain(name);
+    expect(JSON.stringify([byName, history])).not.toMatch(/\b(19|20)\d\d-\d\d\b(?!-)/); // no birth month leaves the app
+  });
+
   it('gets a company by SIREN', async () => {
     const r = await app.getCompanyProfile({ registrationNumber: '322306440', providers: ['recherche-entreprises'] }); // Dassault Systèmes
     expect(r.company?.name).toMatch(/DASSAULT SYSTEMES/);

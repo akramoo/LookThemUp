@@ -18,6 +18,7 @@ import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { meetsStatus } from '../verification/status.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
 import { NARROWING_PEOPLE_FILTERS } from '../providers/types.js';
+import { answersPeopleSearch, isLookedUpPerson } from './answers.js';
 import { ProviderFanOut, mergeReports, type FanOutResult } from './fanout.js';
 import type { CompanyQueryInput, PeopleQueryInput } from './queries.js';
 
@@ -149,6 +150,7 @@ export class Orchestrator {
       countries: q.countries,
       only: input.providers,
       filters: { requested, supported: (d) => d.supportedFilters.people, narrowing: NARROWING_PEOPLE_FILTERS },
+      accept: answersPeopleSearch(q),
       run: (p) => p.searchPeople!(q, { logger: this.deps.logger }),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
@@ -223,13 +225,15 @@ export class Orchestrator {
     opts: { countries?: string[]; providers?: string[]; birthYearMonth?: string } = {},
   ): Promise<{ records: OfficerRecord[]; reports: ProviderReport[] }> {
     const countries = resolveCountries(opts.countries?.length ? opts.countries : this.deps.config.defaults.countries, this.deps.config.geoGroups).codes;
-    const found = await this.fanOut.run({
+    const variants = searchVariants(fullName, 3);
+    const found = await this.fanOut.run<OfficerRecord>({
       capability: 'personAppointments',
       countries,
       only: opts.providers,
+      accept: (r) => isLookedUpPerson(r, variants, opts.birthYearMonth),
       run: async (p) => {
         const recs: OfficerRecord[] = [];
-        for (const v of searchVariants(fullName, 3)) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth }, { logger: this.deps.logger })));
+        for (const v of variants) recs.push(...(await p.getPersonAppointments!({ fullName: v, birthYearMonth: opts.birthYearMonth }, { logger: this.deps.logger })));
         return { items: [...new Map(recs.map((r) => [r.id, r])).values()] };
       },
     });
@@ -300,9 +304,9 @@ export class Orchestrator {
   }
 }
 
-/** Of the records another provider returned, those naming a person already found at the same company. */
+/** Of the records another provider returned, those naming a person already found at the same company, in a role it knows. */
 function corroborating(found: OfficerRecord[], records: OfficerRecord[]): OfficerRecord[] {
-  return found.filter((f) => records.some((r) => companyKey(r) === companyKey(f) && isSameName(r.fullName, f.fullName)));
+  return found.filter((f) => f.roleCategory !== 'other' && records.some((r) => companyKey(r) === companyKey(f) && isSameName(r.fullName, f.fullName)));
 }
 
 function statusOrder(s: VerificationStatus): number {

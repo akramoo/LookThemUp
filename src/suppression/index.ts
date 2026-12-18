@@ -8,7 +8,8 @@
  */
 import type { Company, OfficerRecord, ResultSet } from '../core/domain.js';
 import { nowIso } from '../core/ids.js';
-import { companyMatches, isSameName, nameKey, normalizeName, sirenOf } from '../normalization/names.js';
+import { companyMatches, isSameName, nameKey, normalizeName } from '../normalization/names.js';
+import { sirenOf } from '../normalization/registration.js';
 import type { Storage, SuppressionEntry } from '../storage/db.js';
 
 export interface RemovalRequest {

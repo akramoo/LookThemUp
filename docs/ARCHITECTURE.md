@@ -26,9 +26,9 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/config` | Environment variables (+ `.env`) and an optional YAML config, validated with Zod |
 | `src/logging` | Pino logger, always on stderr (stdout is the MCP channel) |
 | `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
-| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
-| `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
-| `src/search` | Query schemas shared by CLI and MCP; the orchestrator; the provider fan-out (`fanout.ts`) |
+| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories, and which categories answer a search), registration numbers (SIREN/SIRET parsing), industries (alias table → NAF codes), geography (countries, groups, French regions) |
+| `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`), what adapters share (`translate.ts`: Officer Records from registry rows, errors as connection-check statuses) and the factory (`registry.ts`) |
+| `src/search` | Query schemas shared by CLI and MCP; the orchestrator; the provider fan-out (`fanout.ts`); what counts as an answer to a search (`answers.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), the one Verification Status computation (`status.ts`), and the verification module (`verify.ts`): page Evidence, Background Claims and re-check merging for `verify_person` and seed-first runs |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
@@ -54,13 +54,15 @@ To add a provider:
 1. Write a folder under `src/providers/`.
 2. Add one line to `createProviders()`.
 
+Adapters translate and nothing more: they build requests, map responses to Officer Records and Company records (through `translate.ts` for registry rows), and report limitations. They do not import each other, compare names or decide roles (a registry's role label goes through `normalization/roles.ts`). Registration numbers are parsed by `normalization/registration.ts`. Whether a result answers the search (natural person, role, name, looked-up person and birth month) is decided once, in the fan-out, for every Provider: callers pass an `accept` predicate built in `search/answers.ts` from the name matching and role intents. Because the fan-out filters, an adapter returns what its source lists (the officers of a matching company come with it), so it does not stop paging on the caller's `limit`.
+
 The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from its descriptor. A test in `tests/unit/orchestrator.test.ts` plugs in a fake Algerian registry this way, without changing the core.
 
 ## Data flow: a people search
 
 1. **Normalise.** Role terms become Role Categories. Industry terms become NAF codes, or keywords flagged as inferred. Countries and groups become ISO codes, and regions become INSEE codes. The name is expanded into transliteration variants. Unknown terms become warnings.
 2. **Select.** The provider fan-out (`src/search/fanout.ts`) runs every provider operation (people search, company search, company profile, appointments, cross-reference). A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing filter (industry, region, company…) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
-3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue. This holds for every operation, not only people search.
+3. **Run in parallel.** Each provider runs on its own, and what it returns is kept only if it answers the search (see above). Failures become `providerReports[].error`, and the other providers continue. This holds for every operation, not only people search.
 4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked, through the same fan-out, about the companies already found. Their records corroborate existing people and never add new ones. A provider the caller named but that cannot cross-reference is reported as skipped, with the reason.
 5. **Cluster.** Records are linked only on a strong identifier. Each Person's appointments group by company and Role Category. Disagreeing fields become `conflicts`. Similar names become `candidateMatches`.
 6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts, evidence and `corroboratingLineages` (same-name records at the same company that were not merged). Re-verification runs the same computation, so a stored status does not drop for lack of a re-check.
