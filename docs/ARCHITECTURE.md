@@ -28,7 +28,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
 | `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
-| `src/search` | Query schemas shared by CLI and MCP; the orchestrator |
+| `src/search` | Query schemas shared by CLI and MCP; the orchestrator; the provider fan-out (`fanout.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
@@ -59,9 +59,9 @@ The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from i
 ## Data flow: a people search
 
 1. **Normalise.** Role terms become Role Categories. Industry terms become NAF codes, or keywords flagged as inferred. Countries and groups become ISO codes, and regions become INSEE codes. The name is expanded into transliteration variants. Unknown terms become warnings.
-2. **Select.** A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing filter (industry, region, company…) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
-3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue.
-4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked about the companies already found. Their records corroborate existing people and never add new ones.
+2. **Select.** The provider fan-out (`src/search/fanout.ts`) runs every provider operation (people search, company search, company profile, appointments, cross-reference). A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing filter (industry, region, company…) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
+3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue. This holds for every operation, not only people search.
+4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked, through the same fan-out, about the companies already found. Their records corroborate existing people and never add new ones. A provider the caller named but that cannot cross-reference is reported as skipped, with the reason.
 5. **Cluster.** Records are linked only on a strong identifier. Each Person's appointments group by company and Role Category. Disagreeing fields become `conflicts`. Similar names become `candidateMatches`.
 6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts and evidence.
 7. **Finish.** The Suppression List is applied, then the optional `minimumStatus` filter, then sorting and the limit. Birth hints are stripped. The Result Set is stored with an expiry date.
@@ -69,7 +69,7 @@ The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from i
 A **seed-first profile** ([ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md)) changes the start of this flow:
 
 1. Candidates come from Seed Sources (listing pages with CSS selectors) or from the agent.
-2. Each candidate is searched by name with the profile's roles.
+2. Each candidate is searched by name with the profile's roles. The per-candidate ProviderReports are merged into one per provider (counts summed, a failure kept).
 3. Each candidate's page is fetched. It becomes appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
 4. People whose registry companies fall outside the profile's industries are dropped.
 

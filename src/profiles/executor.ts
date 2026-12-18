@@ -6,13 +6,14 @@
  *    Appointment, and the candidate's page becomes Evidence (Background Claims per ADR-0001).
  */
 import { z } from 'zod';
-import { SourceKind, type Claim, type Evidence, type OfficerRecord, type Person, type ResultSet } from '../core/domain.js';
+import { SourceKind, type Claim, type Evidence, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
 import { LookThemUpError, toStructuredError } from '../core/errors.js';
 import { nowIso, stableId } from '../core/ids.js';
 import { extractListing, type FetchedPage, type WebFetcher } from '../extraction/web.js';
 import { resolveIndustries } from '../normalization/industries.js';
 import { isSameCompany, isSamePersonName } from '../normalization/names.js';
 import { categorizeRoleLabel } from '../normalization/roles.js';
+import { mergeReports } from '../search/fanout.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
 import { clusterPeople } from '../verification/clustering.js';
@@ -114,7 +115,7 @@ export class ProfileExecutor {
     const base = this.baseQuery(p, o);
     const allRecords: OfficerRecord[] = [];
     const recordCandidate = new Map<string, number[]>();
-    const reportsByProvider = new Map<string, ResultSet['providerReports'][number]>();
+    let reports: ProviderReport[] = [];
     const unmatched: number[] = [];
     for (const [idx, c] of list.entries()) {
       const r = await this.orchestrator.collectPeople({
@@ -127,16 +128,7 @@ export class ProfileExecutor {
         providers: base.providers,
         limit: 10,
       });
-      for (const rep of r.reports) {
-        const prev = reportsByProvider.get(rep.provider);
-        if (!prev) reportsByProvider.set(rep.provider, { ...rep, notes: [...new Set(rep.notes)] });
-        else {
-          prev.resultCount += rep.resultCount;
-          prev.durationMs += rep.durationMs;
-          if (rep.status === 'failed') prev.status = prev.status === 'ok' ? 'partial' : prev.status;
-          prev.error ??= rep.error;
-        }
-      }
+      reports = mergeReports(reports, r.reports);
       let matches = r.records.filter((rec) => isSamePersonName(c.name, rec.fullName));
       if (c.company) {
         const atCompany = matches.filter((m) => isSameCompany(m.company.name, c.company!));
@@ -219,7 +211,6 @@ export class ProfileExecutor {
     };
     if (naf.size) warnings.push('People whose registry companies are all outside the profile industries are left out (counted in excludedCount).');
 
-    const reports = [...reportsByProvider.values()];
     return this.orchestrator.finish('profile', { profile: p.name, candidates: list.length }, allRecords, [], reports, warnings, {
       minimumStatus: minimumStatusFor(p),
       profile: p.name,
