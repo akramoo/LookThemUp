@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import { sirenOf } from './registration.js';
 
 const ARABIC_RE = /[؀-ۿݐ-ݿࢠ-ࣿ]/;
 
@@ -251,12 +252,6 @@ export function isSameCompany(name: string, query: string): boolean {
 }
 
 // ---------- companies ----------
-
-/** The SIREN in a company reference written as a registration number (SIREN or SIRET, any spacing), if it is one. */
-export function sirenOf(reference: string): string | undefined {
-  const digits = reference.replace(/\s/g, '');
-  return /^\d{9}/.test(digits) ? digits.slice(0, 9) : undefined;
-}
 
 /** Whether a company is the one a reference names: by registration number, or by name the way the app matches companies. */
 export function companyMatches(company: { name: string; registrationNumber?: string }, reference: string): boolean {

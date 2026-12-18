@@ -45,8 +45,16 @@ export interface Operation<T> {
   filters?: { requested: string[]; supported: (d: ProviderDescriptor) => string[]; narrowing?: string[] };
   /** Whether this Provider has anything to do in the operation. Only used with `optional`. */
   relevant?: (p: Provider) => boolean;
+  /**
+   * Whether an item answers the operation. Providers only translate, so what they return is judged
+   * here, once, for every Provider: items that do not answer never reach a report count or the caller.
+   */
+  accept?: (item: T) => boolean;
   run: (p: Provider) => Promise<Outcome<T>>;
 }
+
+/** What selection reads of an operation: everything but the item-typed parts. */
+type Scope = Omit<Operation<unknown>, 'run' | 'accept'>;
 
 export interface FanOutResult<T> {
   items: T[];
@@ -69,7 +77,7 @@ export class ProviderFanOut {
     return { items, reports, eligible: chosen.length };
   }
 
-  private select(op: Operation<unknown>): { chosen: Provider[]; reports: ProviderReport[] } {
+  private select(op: Scope): { chosen: Provider[]; reports: ProviderReport[] } {
     const only = op.only?.length ? op.only : undefined;
     // An optional operation never repeats what the discovery step already said about unknown ids.
     const reports = op.optional ? [] : this.unknownProviders(only ?? []).map((id) => skipped(id, `Unknown provider "${id}". Run list_providers.`));
@@ -88,7 +96,7 @@ export class ProviderFanOut {
   }
 
   /** Why a Provider cannot run the operation. `onlyIfNamed` reasons are reported only when the caller asked for that Provider. */
-  private eligibility(op: Operation<unknown>, p: Provider): { message: string; code: string; onlyIfNamed: boolean } | undefined {
+  private eligibility(op: Scope, p: Provider): { message: string; code: string; onlyIfNamed: boolean } | undefined {
     const d = p.descriptor;
     if (this.deps.settings[d.id]?.enabled === false) return { message: 'Disabled in config.', code: 'PROVIDER_DISABLED', onlyIfNamed: true };
     if (!d.capabilities[op.capability]) return { message: `Does not support ${op.capability}.`, code: 'UNSUPPORTED', onlyIfNamed: true };
@@ -110,9 +118,10 @@ export class ProviderFanOut {
     }
     try {
       const out = await op.run(p);
+      const items = op.accept ? out.items.filter(op.accept) : out.items;
       const notes = [...(out.notes ?? []), ...(unsupported.length ? [`Ignored filters: ${unsupported.join(', ')}.`] : []), ...(out.hasMore ? ['More results available (next page).'] : [])];
-      const report: ProviderReport = { provider: id, status: unsupported.length ? 'partial' : 'ok', resultCount: out.items.length, unsupportedFilters: unsupported, notes, durationMs: Date.now() - started };
-      return { items: out.items, report };
+      const report: ProviderReport = { provider: id, status: unsupported.length ? 'partial' : 'ok', resultCount: items.length, unsupportedFilters: unsupported, notes, durationMs: Date.now() - started };
+      return { items, report };
     } catch (err) {
       this.deps.logger.warn({ provider: id, err: (err as Error).message }, 'provider failed');
       return { items: [], report: { provider: id, status: 'failed', resultCount: 0, unsupportedFilters: unsupported, notes: [], error: toStructuredError(err, id), durationMs: Date.now() - started } };
@@ -153,13 +162,13 @@ function mergeTwo(a: ProviderReport, b: ProviderReport): ProviderReport {
 }
 
 /** Whether the operation concerns this Provider at all: it is on the caller's list, and for an optional operation it has something to do. */
-function concerns(op: Operation<unknown>, p: Provider, only: string[] | undefined): boolean {
+function concerns(op: Scope, p: Provider, only: string[] | undefined): boolean {
   if (only && !only.includes(p.descriptor.id)) return false;
   return !op.optional || (!!p.descriptor.capabilities[op.capability] && (op.relevant?.(p) ?? true));
 }
 
 /** Explicitly named Providers are always reported; others unless the operation is optional or the reason is only worth saying when asked. */
-function isReported(op: Operation<unknown>, reason: { onlyIfNamed: boolean }, named: boolean): boolean {
+function isReported(op: Scope, reason: { onlyIfNamed: boolean }, named: boolean): boolean {
   return named || (!op.optional && !reason.onlyIfNamed);
 }
 

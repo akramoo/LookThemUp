@@ -27,34 +27,56 @@ describe('Recherche d’entreprises adapter', () => {
     expect(url.searchParams.get('region')).toBe('11');
     expect(url.searchParams.get('activite_principale')).toContain('62.01Z');
     expect(url.searchParams.get('etat_administratif')).toBe('A');
-    expect(r.items.map((o) => o.fullName)).toEqual(['Karim Exemple', 'Yasmine Fictif']);
-    const k = r.items[0]!;
+    const k = r.items.find((o) => o.fullName === 'Karim Exemple')!;
     expect(k).toMatchObject({ role: 'Président de SAS', roleCategory: 'ceo', current: true, industryMatch: 'registry_code' });
     expect(k.givenNames).toBe('Karim Ahmed');
     expect(k.provenance).toMatchObject({ provider: 'recherche-entreprises', lineage: 'rne', sourceUrl: 'https://annuaire-entreprises.data.gouv.fr/entreprise/900000001' });
     expect(k.hints?.birthYearMonth).toBe('1980-03');
   });
 
-  it('skips [PROTÉGÉ] officers and legal persons in people search', async () => {
+  it('skips [PROTÉGÉ] officers and maps legal entities as such', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
     const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q(), ctx);
     expect(r.items.some((o) => /PROT/i.test(o.originalName))).toBe(false);
-    expect(r.items.some((o) => o.personKind === 'legal')).toBe(false);
+    expect(r.items.find((o) => o.personKind === 'legal')).toMatchObject({ fullName: 'AUDIT FICTIF SA', roleCategory: 'auditor', provenance: { providerRecordId: '900000099' } });
   });
 
-  it('notes that founders are not in the registry', async () => {
+  it('notes that founders are not in the registry, and does not filter by role itself', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA]))]]);
     const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ roleCategories: ['founder'] }), ctx);
     expect(r.notes.join(' ')).toMatch(/Founder status is not recorded/);
-    expect(r.items.length).toBeGreaterThan(0);
+    expect(r.items.map((o) => o.roleCategory)).toEqual(['ceo', 'ceo', 'auditor']);
   });
 
-  it('searches people by name with nom/prenoms and filters by similarity', async () => {
+  it('searches people by name with nom/prenoms in both orders, and returns every officer of the companies found', async () => {
     const f = fakeFetch([['/search', () => json(page([companyA, companyB]))]]);
     const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ name: 'Karim Exemple', nameVariants: ['Karim Exemple'] }), ctx);
-    expect(new URL(f.calls[0]!).searchParams.get('nom_personne')).toBe('Exemple');
-    expect(r.items.every((o) => o.familyName === 'Exemple')).toBe(true);
-    expect(r.items).toHaveLength(2);
+    const sent = f.calls.map((c) => new URL(c).searchParams);
+    expect(sent.map((p) => [p.get('prenoms_personne'), p.get('nom_personne')])).toEqual([
+      ['Karim', 'Exemple'],
+      ['Exemple', 'Karim'],
+    ]);
+    expect(r.items.map((o) => o.fullName)).toContain('Yasmine Fictif');
+  });
+
+  it('marks the industry match inferred when the industry was matched by keyword', async () => {
+    const f = fakeFetch([['/search', () => json(page([companyA]))]]);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).searchPeople(q({ industries: resolveIndustries(['video games']) }), ctx);
+    expect(r.items.every((o) => o.industryMatch === 'inferred')).toBe(true);
+    expect(f.calls[0]).not.toContain('_inferred');
+    expect(r.notes.join(' ')).toMatch(/matched by keyword/);
+  });
+
+  it('narrows a person lookup to the birth month, and returns what the registry lists', async () => {
+    const f = fakeFetch([['/search', () => json(page([companyA]))]]);
+    const r = await new RechercheEntreprisesProvider(http(f), 1).getPersonAppointments({ fullName: 'Karim Exemple', birthYearMonth: '1980-02' }, ctx);
+    const sent = new URL(f.calls[0]!).searchParams;
+    expect([sent.get('date_naissance_personne_min'), sent.get('date_naissance_personne_max')]).toEqual(['1980-02-01', '1980-02-29']);
+    expect(r.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a registration number that is not a SIREN', async () => {
+    await expect(new RechercheEntreprisesProvider(http(fakeFetch([])), 1).getCompany('Exemple', ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('pages through results up to maxPages and reports hasMore', async () => {
@@ -126,6 +148,26 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
     expect(logins).toBe(2);
   });
 
+  it('reads a SIREN written with spaces or as a SIRET, and refuses anything else', async () => {
+    const f = fakeFetch([
+      ['/api/sso/login', () => json({ token: 't' })],
+      ['/api/companies/900000001', () => json(company)],
+    ]);
+    const p = new InpiProvider(http(f), { username: 'u', password: 'p' });
+    expect(await p.getCompany('900 000 001 00012', ctx)).toMatchObject({ registrationNumber: '900000001' });
+    await expect(p.getCompany('Exemple', ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('lists every officer of the companies it cross-references, labelled or not', async () => {
+    const f = fakeFetch([
+      ['/api/sso/login', () => json({ token: 't' })],
+      ['/api/companies/900000001', () => json(company)],
+    ]);
+    const p = new InpiProvider(http(f), { username: 'u', password: 'p' }, { '99': 'Président' });
+    const out = await p.officersForCompanies([{ name: 'X', registrationNumber: '900 000 001', registrationScheme: 'SIREN' }, { name: 'Y', registrationNumber: 'DZ-1', registrationScheme: 'RC' }], ctx);
+    expect(out.map((o) => o.roleCategory)).toEqual(['ceo', 'other']);
+  });
+
   it('distinguishes a refused login from an account without API access', async () => {
     const refused = fakeFetch([['/api/sso/login', () => json({}, 401)]]);
     expect(await new InpiProvider(http(refused), { username: 'u', password: 'p' }).checkConnection(ctx)).toMatchObject({ status: 'auth_failed' });
@@ -137,14 +179,15 @@ describe('INPI RNE adapter (documentation-verified, mocked)', () => {
   });
 });
 
-describe('Wikidata adapter', () => {
-  const routes = (): Parameters<typeof fakeFetch>[0] => [
-    [/sparql\?.*VALUES\+%3Fx|sparql\?.*VALUES%20%3Fx/, () => json(enrichRows)],
-    [/sparql\?.*P297/, () => json(countryFR)],
-    [/sparql\?.*ps%3AP169/, () => json(ceoRows)],
-    [/sparql/, () => json(empty)],
-  ];
 
+const routes = (): Parameters<typeof fakeFetch>[0] => [
+  [/sparql\?.*VALUES\+%3Fx|sparql\?.*VALUES%20%3Fx/, () => json(enrichRows)],
+  [/sparql\?.*P297/, () => json(countryFR)],
+  [/sparql\?.*ps%3AP169/, () => json(ceoRows)],
+  [/sparql/, () => json(empty)],
+];
+
+describe('Wikidata adapter', () => {
   it('returns CEOs with dates, QID provenance and birth hint (month precision only)', async () => {
     const r = await new WikidataProvider(http(fakeFetch(routes()))).searchPeople(q({ roleCategories: ['ceo'] }), ctx);
     expect(r.items).toHaveLength(1);

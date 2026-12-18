@@ -35,6 +35,19 @@ export function resolveRoles(inputs: string[] = []): { categories: Set<RoleCateg
   return { categories, unknown, founderRequested: categories.has('founder') };
 }
 
+/**
+ * The Role Categories that answer a search for `requested`. Registries do not record founders, so a
+ * search for founders alone is answered by CEOs and managing directors too. Empty: any role answers.
+ */
+export function rolesAnsweringSearch(requested: RoleCategory[]): Set<RoleCategory> {
+  const answering = new Set(requested);
+  if (answering.size === 1 && answering.has('founder')) {
+    answering.add('ceo');
+    answering.add('managing_director');
+  }
+  return answering;
+}
+
 /** Registry role labels (French RNE "qualité", English titles) -> Role Category. Order matters. */
 const LABEL_RULES: Array<[RegExp, RoleCategory]> = [
   [/commissaire aux comptes|auditor/, 'auditor'],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveCountries, resolveFrenchRegion } from '../../src/normalization/geo.js';
 import { resolveIndustry } from '../../src/normalization/industries.js';
-import { categorizeRoleLabel, resolveRoles } from '../../src/normalization/roles.js';
+import { categorizeRoleLabel, resolveRoles, rolesAnsweringSearch } from '../../src/normalization/roles.js';
 
 describe('roles', () => {
   it('maps user terms in three languages', () => {
@@ -10,6 +10,13 @@ describe('roles', () => {
     expect(resolveRoles(['مؤسس']).founderRequested).toBe(true);
     expect(resolveRoles(['Gérant']).categories.has('managing_director')).toBe(true);
     expect(resolveRoles(['astronaut']).unknown).toEqual(['astronaut']);
+  });
+
+  it('answers a founder-only search with CEOs and managing directors, since registries do not record founders', () => {
+    expect([...rolesAnsweringSearch(['founder'])].toSorted()).toEqual(['ceo', 'founder', 'managing_director']);
+    expect([...rolesAnsweringSearch(['founder', 'chair'])].toSorted()).toEqual(['chair', 'founder']);
+    expect([...rolesAnsweringSearch(['chair'])]).toEqual(['chair']);
+    expect(rolesAnsweringSearch([]).size).toBe(0);
   });
 
   it.each([

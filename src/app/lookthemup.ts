@@ -12,6 +12,7 @@ import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { companyMatches, isSamePersonName } from '../normalization/names.js';
+import { sirenOf } from '../normalization/registration.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
@@ -129,11 +130,11 @@ export class LookThemUp {
     }
     if (!ref.name) throw new LookThemUpError('INVALID_INPUT', 'Give resultSetId + personId, or name.');
     const company = ref.company;
-    const isSiren = company && /^\d{9}$/.test(company.replace(/\s/g, ''));
+    const siren = company ? sirenOf(company) : undefined;
     const rs = await this.deps.orchestrator.searchPeople({
       name: ref.name,
-      company: isSiren ? undefined : company,
-      registrationNumber: isSiren ? company : undefined,
+      company: siren ? undefined : company,
+      registrationNumber: siren,
       countries: ref.countries,
       providers: ref.providers,
       currentOnly: false,

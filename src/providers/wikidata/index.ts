@@ -3,24 +3,18 @@
  * Independent lineage from registries, so it can corroborate registry appointments.
  * Data CC0. Query service limits: 60 s per query, 5 parallel queries per IP, User-Agent policy.
  */
-import type { CompanyRef, OfficerRecord, RoleCategory } from '../../core/domain.js';
-import { nowIso, stableId } from '../../core/ids.js';
+import type { CompanyRef, OfficerRecord } from '../../core/domain.js';
+import { nowIso } from '../../core/ids.js';
 import type { HttpClient } from '../../extraction/http.js';
-import { isSamePersonName, isSearchNameHit } from '../../normalization/names.js';
-import { errorToCheck } from '../recherche-entreprises/index.js';
+import { sirensOf } from '../../normalization/registration.js';
+import { probeConnection } from '../translate.js';
+import { qid, RELATIONS, toOfficer, type Binding, type Relation } from './mapping.js';
 import type { ConnectionCheck, NormalizedPeopleQuery, PersonLookup, Provider, ProviderContext, ProviderDescriptor, ProviderPage } from '../types.js';
 
 const SPARQL = 'https://query.wikidata.org/sparql';
 const API = 'https://www.wikidata.org/w/api.php';
-const ENTITY = 'http://www.wikidata.org/entity/';
 
-const RELATIONS: Array<{ prop: string; category: RoleCategory; label: string; dated: boolean }> = [
-  { prop: 'P169', category: 'ceo', label: 'Chief executive officer', dated: true },
-  { prop: 'P112', category: 'founder', label: 'Founder', dated: false },
-  { prop: 'P488', category: 'chair', label: 'Chairperson', dated: true },
-];
-
-export const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
+const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
   id: 'wikidata',
   name: 'Wikidata',
   website: 'https://www.wikidata.org',
@@ -42,12 +36,6 @@ export const WIKIDATA_DESCRIPTOR: ProviderDescriptor = {
   ],
 };
 
-interface Binding {
-  [k: string]: { value: string } | undefined;
-}
-
-const qid = (uri?: string) => uri?.replace(ENTITY, '');
-
 export class WikidataProvider implements Provider {
   readonly descriptor = WIKIDATA_DESCRIPTOR;
   private countryQids = new Map<string, string>();
@@ -58,14 +46,8 @@ export class WikidataProvider implements Provider {
     return true;
   }
 
-  async checkConnection(_ctx: ProviderContext): Promise<ConnectionCheck> {
-    const t = Date.now();
-    try {
-      await this.sparql('SELECT ?c WHERE { ?c wdt:P297 "FR" }', false);
-      return { ok: true, status: 'ok', message: 'Query service reachable.', latencyMs: Date.now() - t };
-    } catch (err) {
-      return errorToCheck(err);
-    }
+  checkConnection(_ctx: ProviderContext): Promise<ConnectionCheck> {
+    return probeConnection(() => this.sparql('SELECT ?c WHERE { ?c wdt:P297 "FR" }', false), 'Query service reachable.');
   }
 
   async searchPeople(q: NormalizedPeopleQuery, _ctx: ProviderContext): Promise<ProviderPage<OfficerRecord>> {
@@ -90,11 +72,11 @@ export class WikidataProvider implements Provider {
       if (rows.length >= perRelation) hasMore = true;
       records.push(...(await this.enrich(rel, rows)));
     }
-    const filtered = q.name ? records.filter((r) => isSearchNameHit(q.nameVariants, r.fullName)) : records;
     notes.push('Wikidata covers notable companies only.');
-    return { items: filtered.slice(0, q.limit), hasMore, notes };
+    return { items: records, hasMore, notes };
   }
 
+  /** Every role the entities named like this hold; the fan-out keeps the looked-up person's. */
   async getPersonAppointments(p: PersonLookup, _ctx: ProviderContext): Promise<OfficerRecord[]> {
     const ids = await this.searchEntities(p.fullName);
     if (!ids.length) return [];
@@ -104,18 +86,16 @@ export class WikidataProvider implements Provider {
       const rows = await this.relationRows(rel, { personFilter, countryValues: '', currentOnly: false, limit: 50, offset: 0 });
       out.push(...(await this.enrich(rel, rows)));
     }
-    return out.filter(
-      (r) => isSamePersonName(p.fullName, r.fullName) && (!p.birthYearMonth || !r.hints?.birthYearMonth || r.hints.birthYearMonth === p.birthYearMonth),
-    );
+    return out;
   }
 
   /** CEOs/founders/chairs of the given French companies, looked up by SIREN (P1616). */
   async officersForCompanies(companies: CompanyRef[], _ctx: ProviderContext): Promise<OfficerRecord[]> {
-    const sirens = [...new Set(companies.filter((c) => c.registrationScheme === 'SIREN' && c.registrationNumber).map((c) => c.registrationNumber!))];
+    const sirens = sirensOf(companies);
     if (!sirens.length) return [];
     const out: OfficerRecord[] = [];
     for (let i = 0; i < sirens.length; i += 100) {
-      const values = sirens.slice(i, i + 100).map((s) => `"${s.replace(/\D/g, '')}"`).join(' ');
+      const values = sirens.slice(i, i + 100).map((s) => `"${s}"`).join(' ');
       for (const rel of RELATIONS) {
         const dates = rel.dated ? 'OPTIONAL { ?st pq:P580 ?start } OPTIONAL { ?st pq:P582 ?end }' : '';
         const rows = await this.sparql(`SELECT ?company ?person ?start ?end ?country WHERE {
@@ -134,7 +114,7 @@ export class WikidataProvider implements Provider {
   // ---------- internals ----------
 
   private async relationRows(
-    rel: (typeof RELATIONS)[number],
+    rel: Relation,
     o: { personFilter: string; countryValues: string; currentOnly: boolean; limit: number; offset: number },
   ): Promise<Binding[]> {
     const country = o.countryValues ? `${o.countryValues} ?company wdt:P17 ?country .` : 'OPTIONAL { ?company wdt:P17 ?country . }';
@@ -151,7 +131,7 @@ export class WikidataProvider implements Provider {
   }
 
   /** Second, small query: labels, humanness, birth month (precision >= month), SIREN, country ISO. */
-  private async enrich(rel: (typeof RELATIONS)[number], rows: Binding[]): Promise<OfficerRecord[]> {
+  private async enrich(rel: Relation, rows: Binding[]): Promise<OfficerRecord[]> {
     if (!rows.length) return [];
     const entities = new Set<string>();
     rows.forEach((r) => ['company', 'person', 'country'].forEach((k) => r[k] && entities.add(qid(r[k]!.value)!)));
@@ -170,42 +150,7 @@ export class WikidataProvider implements Provider {
       res.forEach((b) => info.set(qid(b.x?.value)!, b));
     }
     const retrievedAt = nowIso();
-    const out: OfficerRecord[] = [];
-    for (const r of rows) {
-      const pid = qid(r.person?.value);
-      const cid = qid(r.company?.value);
-      if (!pid || !cid) continue;
-      const pi = info.get(pid);
-      const ci = info.get(cid);
-      if (pi?.isHuman?.value !== 'true') continue;
-      const name = pi.xLabel?.value ?? pid;
-      if (/^Q\d+$/.test(name)) continue; // no label in fr/en/ar
-      const prec = Number(pi.prec?.value ?? 0);
-      const siren = ci?.siren?.value;
-      const iso = r.country ? info.get(qid(r.country.value)!)?.iso?.value : undefined;
-      const end = r.end?.value?.slice(0, 10);
-      out.push({
-        id: stableId('off', 'wikidata', pid, cid, rel.prop, r.start?.value),
-        personKind: 'natural',
-        fullName: name,
-        originalName: name,
-        role: rel.label,
-        roleCategory: rel.category,
-        company: {
-          name: ci?.xLabel?.value ?? cid,
-          registrationNumber: siren ?? cid,
-          registrationScheme: siren ? 'SIREN' : 'WIKIDATA',
-          country: iso,
-        },
-        startDate: r.start?.value?.slice(0, 10),
-        endDate: end,
-        current: rel.dated ? (end ? false : null) : null,
-        providerPersonId: pid,
-        provenance: { provider: 'wikidata', lineage: 'wikidata', sourceUrl: `https://www.wikidata.org/wiki/${pid}`, retrievedAt, providerRecordId: pid, license: 'CC0 1.0' },
-        hints: pi.birth && prec >= 10 ? { birthYearMonth: pi.birth.value.slice(0, 7) } : undefined,
-      });
-    }
-    return out;
+    return rows.flatMap((r) => toOfficer(rel, r, info, retrievedAt) ?? []);
   }
 
   private async countryValues(countries: string[]): Promise<string> {
