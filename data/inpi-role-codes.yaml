@@ -1,0 +1,4 @@
+# INPI RNE role codes (roleEntreprise) -> label. Left empty on purpose: fill it from INPI's official
+# RNE data dictionary ("dictionnaire de données"), not from guesses. Example format:
+#   "XX": "Président"
+codes: {}
