@@ -4,7 +4,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 
 ```
             ┌──────────── CLI (src/cli) ───────────┐   ┌──── MCP server (src/mcp) ────┐
-            │ commander, table/JSON/CSV output     │   │ 15 generic tools, Zod schemas│
+            │ commander; text via src/rendering    │   │ 15 generic tools, Zod schemas│
             └──────────────────┬───────────────────┘   └──────────────┬───────────────┘
                                └──────────── LookThemUp services ─────┘
                                           (src/app/lookthemup.ts)
@@ -33,6 +33,8 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
 | `src/suppression` | The Suppression List: records a removal and decides whether an Officer Record, company officer or stored Person is suppressed. Every exit (people and company Result Sets, company profiles, verification, stored Result Sets) uses it |
+| `src/rendering` | Text for the terminal: People, Result Sets, companies, Provider Reports, verification results, provider and coverage tables. Reads core types and the application's result types only |
+| `src/cli` | Thin commands: parse arguments (search flags come from the Search Filter declarations), make one application call, render. Imports only the application, core and rendering |
 | `src/export` | JSON and CSV with provenance columns and licence attribution |
 
 ## Provider adapter design

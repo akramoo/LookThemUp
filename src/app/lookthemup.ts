@@ -12,8 +12,8 @@ import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
 import { companyMatches } from '../normalization/names.js';
 import { sirenOf } from '../normalization/registration.js';
-import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
-import type { ProfileStore } from '../profiles/loader.js';
+import { ProfileExecutor, SeedCandidate, type RunOverrides } from '../profiles/executor.js';
+import { requireProfile, type ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
 import type { Provider } from '../providers/types.js';
 import type { Orchestrator } from '../search/orchestrator.js';
@@ -195,6 +195,16 @@ export class LookThemUp {
     return this.deps.profiles.save(input);
   }
 
+  /** A Research Profile from the text of a YAML file; an invalid one is an INVALID_INPUT error. */
+  profileFromText(text: string): ResearchProfile {
+    return requireProfile(text);
+  }
+
+  /** Seed candidates from the text of a JSON file. */
+  candidatesFromText(text: string): SeedCandidate[] {
+    return z.array(SeedCandidate).parse(JSON.parse(text));
+  }
+
   /** Runs a profile by name, an inline profile object, or (with no argument) the configured default profile. */
   async runProfile(nameOrProfile?: string | unknown, overrides: RunOverrides = {}): Promise<ResultSet> {
     let profile: ResearchProfile;
@@ -288,9 +298,13 @@ export class LookThemUp {
     return rs;
   }
 
+  toCsv(rs: ResultSet): string {
+    return toCsv(rs);
+  }
+
   exportResults(id: string, format: 'json' | 'csv', outPath?: string): { format: string; content?: string; path?: string; rows: number } {
     const rs = this.getResultSet(id);
-    const content = format === 'csv' ? toCsv(rs) : toJson(rs, this.deps.providers.map((p) => p.descriptor));
+    const content = format === 'csv' ? this.toCsv(rs) : toJson(rs, this.deps.providers.map((p) => p.descriptor));
     const rows = format === 'csv' ? content.trim().split('\n').length - 1 : rs.people.length + rs.companies.length;
     if (outPath) {
       writeFileSync(outPath, content, 'utf8');

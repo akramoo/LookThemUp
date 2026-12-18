@@ -67,3 +67,10 @@ export function parseProfileText(text: string): { profile?: ResearchProfile; err
   const r = ResearchProfile.safeParse(raw);
   return r.success ? { profile: r.data } : { error: z.prettifyError(r.error) };
 }
+
+/** The profile in a YAML text; an invalid one is an INVALID_INPUT error. */
+export function requireProfile(text: string): ResearchProfile {
+  const parsed = parseProfileText(text);
+  if (!parsed.profile) throw new LookThemUpError('INVALID_INPUT', `Invalid profile:\n${parsed.error}`);
+  return parsed.profile;
+}
