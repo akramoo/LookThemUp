@@ -18,14 +18,14 @@ import { ResearchProfile } from '../profiles/schema.js';
 import type { Provider } from '../providers/types.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
-
-export { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS } from '../search/queries.js';
-export type { CliFlag } from '../search/filters.js';
 import type { Storage } from '../storage/db.js';
 import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { appointmentEvidence, backgroundClaim, backgroundEvidence, findMention } from '../verification/evidence.js';
 import { bestStatus, computeStatus } from '../verification/status.js';
+
+export { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS } from '../search/queries.js';
+export type { CliFlag } from '../search/filters.js';
 
 export const VerifySource = z.object({
   url: z.url(),

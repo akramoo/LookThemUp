@@ -46,7 +46,10 @@ interface Normalised {
 export interface SearchFilter<Id extends string = string, S extends z.ZodRawShape = z.ZodRawShape> {
   id: Id;
   inputs: S;
-  /** Narrows WHO is returned: a Provider that cannot apply it is skipped, not run unfiltered. */
+  /**
+   * Narrows WHO a people search returns: a Provider that cannot apply it is skipped, not run unfiltered.
+   * Company searches keep reporting such a Provider as partial instead of skipping it.
+   */
   narrowing: boolean;
   cli: CliFlag[];
   normalise(input: Record<string, unknown>, ctx: FilterContext): Normalised;

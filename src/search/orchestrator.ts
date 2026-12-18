@@ -124,7 +124,7 @@ export class Orchestrator {
       capability: 'searchCompanies',
       countries: q.countries,
       only: input.providers,
-      filters: { requested, supported: (d) => d.supportedFilters.companies, narrowing: narrowingFilters(COMPANY_FILTERS) },
+      filters: { requested, supported: (d) => d.supportedFilters.companies },
       run: (p) => p.searchCompanies!(q, { logger: this.deps.logger }),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
