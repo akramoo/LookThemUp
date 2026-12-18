@@ -4,7 +4,7 @@ import { VerifySource } from '../app/lookthemup.js';
 import { CompanyQueryInput, PeopleQueryInput, PersonRefFields, SeedCandidate } from '../app/schemas.js';
 import type { ResultSet } from '../core/domain.js';
 import type { LookThemUp } from '../app/lookthemup.js';
-import { declareTool, READS_LOCAL, READS_REGISTRIES, type Tool } from './declaration.js';
+import { DELETES_LOCAL, declareTool, READS_LOCAL, READS_REGISTRIES, WRITES_FROM_REGISTRIES, WRITES_LOCAL, type Tool } from './declaration.js';
 import * as out from './outputs.js';
 import { maxResults, ResultSetView, summarizeResultSet, viewResultSet } from './result-set-view.js';
 
@@ -107,7 +107,7 @@ export const TOOLS: Tool[] = [
       page: z.number().int().min(1).optional(),
       providers: z.array(z.string()).optional(),
     }),
-    annotations: { readOnlyHint: false, openWorldHint: true },
+    annotations: WRITES_FROM_REGISTRIES,
     run: (app, { profile, ...overrides }) => app.runProfile(profile, overrides),
   }),
   declareTool({
@@ -120,7 +120,7 @@ export const TOOLS: Tool[] = [
       'Religion is never recorded.',
     input: PersonRefFields.extend({ sources: z.array(VerifySource).max(20).optional(), backgroundCriterion: z.string().optional() }),
     output: out.VerifyPersonOutput,
-    annotations: { readOnlyHint: false, openWorldHint: true },
+    annotations: WRITES_FROM_REGISTRIES,
     handler: (app, input) => app.verifyPerson(input),
     summary: (r) =>
       r.status === 'ambiguous'
@@ -163,7 +163,7 @@ export const TOOLS: Tool[] = [
     description: 'Export a stored Result Set to JSON or CSV with full provenance (sources, lineages, licences, retrieval times, verification statuses, evidence URLs). Optionally write to a file path.',
     input: z.object({ resultSetId: z.string(), format: z.enum(['json', 'csv']).default('json'), path: z.string().optional().describe('File to write; omit to return the content.') }),
     output: out.ExportOutput,
-    annotations: { readOnlyHint: false, openWorldHint: false },
+    annotations: WRITES_LOCAL,
     handler: (app, { resultSetId, format, path }) => app.exportResults(resultSetId, format, path),
     summary: (r, { path }) => (path ? `Wrote ${r.rows} rows to ${path}.` : `${r.rows} rows of ${r.format}.`),
   }),
@@ -185,7 +185,7 @@ export const TOOLS: Tool[] = [
       'keywords, providers, limit, currentOnly, companyStatus, verification{professional_position,cross_reference,minimum_status}, background{criterion,keywords} (self-identification only), discovery, seeds[].',
     input: z.object({ profile: z.record(z.string(), z.unknown()) }),
     output: out.SavedProfileOutput,
-    annotations: { readOnlyHint: false, openWorldHint: false },
+    annotations: WRITES_LOCAL,
     handler: (app, { profile }) => app.saveProfile(profile),
     summary: (r) => `Saved ${r.profile.name} to ${r.path}.`,
   }),
@@ -195,7 +195,7 @@ export const TOOLS: Tool[] = [
     description: 'Removal on request: deletes a person from all stored Result Sets and adds them to the Suppression List so later searches never re-add them. Add company to avoid hiding namesakes.',
     input: z.object({ name: z.string().min(2), company: z.string().optional(), note: z.string().optional() }),
     output: out.ForgetOutput,
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    annotations: DELETES_LOCAL,
     handler: (app, input) => app.forget(input),
     summary: (r) => `Removed ${r.removedPeople} person record(s); suppressed.`,
   }),

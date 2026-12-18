@@ -27,10 +27,13 @@ export interface Tool {
   summary: (output: unknown, input: unknown) => string;
 }
 
-/** Checks a declaration (the handler returns what `output` describes) and erases its types. */
+/** Type-checks a declaration at the call site (the handler must return what `output` describes), then erases its types for the table. */
 export function declareTool<I extends z.ZodObject, O extends z.ZodType>(declaration: ToolDeclaration<I, O>): Tool {
   return declaration as unknown as Tool;
 }
 
 export const READS_REGISTRIES: ToolAnnotations = { readOnlyHint: true, openWorldHint: true };
 export const READS_LOCAL: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+export const WRITES_FROM_REGISTRIES: ToolAnnotations = { readOnlyHint: false, openWorldHint: true };
+export const WRITES_LOCAL: ToolAnnotations = { readOnlyHint: false, openWorldHint: false };
+export const DELETES_LOCAL: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
