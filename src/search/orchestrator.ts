@@ -8,17 +8,15 @@ import { LookThemUpError } from '../core/errors.js';
 import { nowIso, randomId } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
 import type { Logger } from '../logging/index.js';
-import { resolveCountries, resolveFrenchRegion } from '../normalization/geo.js';
-import { resolveIndustries } from '../normalization/industries.js';
+import { resolveCountries } from '../normalization/geo.js';
 import { isSameName, searchVariants } from '../normalization/names.js';
-import { resolveRoles } from '../normalization/roles.js';
 import type { Storage } from '../storage/db.js';
 import { SuppressionList } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { meetsStatus } from '../verification/status.js';
 import type { CompanyFilter, NormalizedCompanyQuery, NormalizedPeopleQuery, PeopleFilter, Provider } from '../providers/types.js';
-import { NARROWING_PEOPLE_FILTERS } from '../providers/types.js';
 import { ProviderFanOut, mergeReports, type FanOutResult } from './fanout.js';
+import { COMPANY_FILTERS, PEOPLE_FILTERS, applyFilters, narrowingFilters, type FilterContext } from './filters.js';
 import type { CompanyQueryInput, PeopleQueryInput } from './queries.js';
 
 const NO_PROVIDER_WARNING = 'No provider could run this search. See providerReports for why.';
@@ -44,89 +42,20 @@ export class Orchestrator {
 
   // ---------- normalisation ----------
 
-  normalizePeople(input: PeopleQueryInput): { q: NormalizedPeopleQuery; warnings: string[]; requested: PeopleFilter[] } {
-    const warnings: string[] = [];
-    const d = this.deps.config.defaults;
-    const geo = this.geo(input, warnings);
-    const roles = resolveRoles([...(input.roles ?? []), ...(input.title ? [input.title] : [])]);
-    if (roles.unknown.length) warnings.push(`Unknown role terms (ignored): ${roles.unknown.join(', ')}.`);
-    const industries = resolveIndustries(input.industries);
-    for (const i of industries) {
-      if (i.unknown) warnings.push(`Industry "${i.input}" is not in the alias table; matching it by keyword only (inferred).`);
-      else if (i.inferred) warnings.push(`Industry "${i.input}" has no exact registry code; results are matched by broad codes + keywords and flagged as inferred.`);
-    }
-    const nameVariants = input.name ? [...new Set([...searchVariants(input.name), ...(input.alternativeNames ?? [])])] : [];
-    const q: NormalizedPeopleQuery = {
-      name: input.name,
-      nameVariants,
-      roleCategories: [...roles.categories],
-      company: input.company,
-      registrationNumber: input.registrationNumber,
-      ...geo,
-      industries,
-      keywords: input.keywords ?? [],
-      companyStatus: input.companyStatus ?? 'any',
-      currentOnly: input.currentOnly ?? d.currentOnly,
-      companySize: input.companySize,
-      limit: input.limit ?? d.limit,
-      page: input.page ?? 1,
-    };
-    const requested: PeopleFilter[] = [];
-    if (input.name) requested.push('name');
-    if (q.roleCategories.length) requested.push('roles');
-    if (input.company) requested.push('company');
-    if (input.registrationNumber) requested.push('registrationNumber');
-    if (q.regions.length) requested.push('regions');
-    if (q.departements.length) requested.push('departements');
-    if (q.postalCodes.length) requested.push('postalCodes');
-    if (q.cities.length) requested.push('cities');
-    if (industries.length) requested.push('industries');
-    if (q.keywords.length) requested.push('keywords');
-    if (input.companyStatus && input.companyStatus !== 'any') requested.push('companyStatus');
-    if (input.companySize) requested.push('companySize');
+  private normalizePeople(input: PeopleQueryInput): { q: NormalizedPeopleQuery; warnings: string[]; requested: PeopleFilter[] } {
+    const { fields, warnings, requested } = applyFilters(PEOPLE_FILTERS, input, this.filterContext());
+    const q = { ...fields, limit: input.limit ?? this.deps.config.defaults.limit, page: input.page ?? 1 } as NormalizedPeopleQuery;
     return { q, warnings, requested };
   }
 
-  normalizeCompanies(input: CompanyQueryInput): { q: NormalizedCompanyQuery; warnings: string[]; requested: CompanyFilter[] } {
-    const warnings: string[] = [];
-    const geo = this.geo(input, warnings);
-    const industries = resolveIndustries(input.industries);
-    for (const i of industries) if (i.unknown) warnings.push(`Industry "${i.input}" is not in the alias table; matching it by keyword only (inferred).`);
-    const q: NormalizedCompanyQuery = {
-      name: input.name,
-      registrationNumber: input.registrationNumber,
-      ...geo,
-      industries,
-      keywords: input.keywords ?? [],
-      status: input.status ?? 'any',
-      companySize: input.companySize,
-      limit: input.limit ?? this.deps.config.defaults.limit,
-      page: input.page ?? 1,
-    };
-    const requested: CompanyFilter[] = [];
-    if (input.name) requested.push('name');
-    if (input.registrationNumber) requested.push('registrationNumber');
-    if (q.regions.length) requested.push('regions');
-    if (q.departements.length) requested.push('departements');
-    if (q.postalCodes.length) requested.push('postalCodes');
-    if (q.cities.length) requested.push('cities');
-    if (industries.length) requested.push('industries');
-    if (q.keywords.length) requested.push('keywords');
-    if (input.status && input.status !== 'any') requested.push('status');
-    if (input.companySize) requested.push('companySize');
+  private normalizeCompanies(input: CompanyQueryInput): { q: NormalizedCompanyQuery; warnings: string[]; requested: CompanyFilter[] } {
+    const { fields, warnings, requested } = applyFilters(COMPANY_FILTERS, input, this.filterContext());
+    const q = { ...fields, limit: input.limit ?? this.deps.config.defaults.limit, page: input.page ?? 1 } as NormalizedCompanyQuery;
     return { q, warnings, requested };
   }
 
-  private geo(input: { countries?: string[]; regions?: string[]; departements?: string[]; postalCodes?: string[]; cities?: string[] }, warnings: string[]) {
-    const c = resolveCountries(input.countries?.length ? input.countries : this.deps.config.defaults.countries, this.deps.config.geoGroups);
-    if (c.unknown.length) warnings.push(`Unknown countries (ignored): ${c.unknown.join(', ')}.`);
-    const regions: string[] = [];
-    for (const r of input.regions ?? []) {
-      const code = resolveFrenchRegion(r);
-      if (code) regions.push(code);
-      else warnings.push(`Unknown region "${r}" (ignored). French regions are supported by name or INSEE code.`);
-    }
-    return { countries: c.codes, regions, departements: input.departements ?? [], postalCodes: input.postalCodes ?? [], cities: input.cities ?? [] };
+  private filterContext(): FilterContext {
+    return { defaults: this.deps.config.defaults, geoGroups: this.deps.config.geoGroups };
   }
 
   // ---------- searches ----------
@@ -148,7 +77,7 @@ export class Orchestrator {
       capability: 'searchPeople',
       countries: q.countries,
       only: input.providers,
-      filters: { requested, supported: (d) => d.supportedFilters.people, narrowing: NARROWING_PEOPLE_FILTERS },
+      filters: { requested, supported: (d) => d.supportedFilters.people, narrowing: narrowingFilters(PEOPLE_FILTERS) },
       run: (p) => p.searchPeople!(q, { logger: this.deps.logger }),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);
@@ -195,7 +124,7 @@ export class Orchestrator {
       capability: 'searchCompanies',
       countries: q.countries,
       only: input.providers,
-      filters: { requested, supported: (d) => d.supportedFilters.companies },
+      filters: { requested, supported: (d) => d.supportedFilters.companies, narrowing: narrowingFilters(COMPANY_FILTERS) },
       run: (p) => p.searchCompanies!(q, { logger: this.deps.logger }),
     });
     if (!found.eligible) warnings.push(NO_PROVIDER_WARNING);

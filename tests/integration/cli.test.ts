@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildProgram } from '../../src/cli/index.js';
 import { defaultRoutes } from '../fixtures/routes.js';
 import { fakeFetch, makeApp } from '../helpers.js';
@@ -29,6 +29,25 @@ describe('CLI (shared services, injected app)', () => {
     expect(JSON.parse(j.out).people.length).toBeGreaterThan(0);
     const c = await run(['search', 'people', '-c', 'FR', '-r', 'CEO', '-f', 'csv']);
     expect(c.out.split('\n')[0]).toMatch(/^person_id,full_name/);
+  });
+
+  it('search flags fill the same inputs the declarations name', async () => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    const people = vi.spyOn(app, 'searchPeople');
+    await run(
+      ['search', 'people', '-n', 'Karim Exemple', '--alt-name', 'Karim Exemple Jr', '-r', 'CEO,Founder', '--title', 'PDG', '--company', 'Exemple', '--siren', '900000001', '--status', 'active', '--all-appointments',
+        '--min-status', 'confirmed', '--no-cross-reference', '-c', 'FR', '--region', 'Île-de-France', '--departement', '75', '--postal-code', '75001', '--city', 'Paris', '-i', 'software', '-k', 'exemple',
+        '--size', '12', '-p', 'recherche-entreprises', '-l', '5', '--page', '2', '-f', 'json'],
+      app,
+    );
+    expect(people.mock.calls[0]![0]).toEqual({
+      name: 'Karim Exemple', alternativeNames: ['Karim Exemple Jr'], roles: ['CEO', 'Founder'], title: 'PDG', company: 'Exemple', registrationNumber: '900000001', companyStatus: 'active', currentOnly: false,
+      minimumStatus: 'confirmed', crossReference: false, countries: ['FR'], regions: ['Île-de-France'], departements: ['75'], postalCodes: ['75001'], cities: ['Paris'], industries: ['software'],
+      keywords: ['exemple'], companySize: '12', providers: ['recherche-entreprises'], limit: 5, page: 2,
+    });
+    const companies = vi.spyOn(app, 'searchCompanies');
+    await run(['search', 'companies', '-n', 'exemple', '--siren', '900000001', '--status', 'ceased', '-c', 'FR', '--size', '12', '-f', 'json'], app);
+    expect(companies.mock.calls[0]![0]).toEqual({ name: 'exemple', registrationNumber: '900000001', status: 'ceased', countries: ['FR'], companySize: '12' });
   });
 
   it('results export writes a file with provenance', async () => {

@@ -28,7 +28,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
 | `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler; callers ask named match intents, never compare scores), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
 | `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
-| `src/search` | Query schemas shared by CLI and MCP; the orchestrator; the provider fan-out (`fanout.ts`) |
+| `src/search` | Search Filter declarations (`filters.ts`: one home per filter) and the query schemas and CLI search flags derived from them; the orchestrator; the provider fan-out (`fanout.ts`) |
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
@@ -59,7 +59,7 @@ The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from i
 ## Data flow: a people search
 
 1. **Normalise.** Role terms become Role Categories. Industry terms become NAF codes, or keywords flagged as inferred. Countries and groups become ISO codes, and regions become INSEE codes. The name is expanded into transliteration variants. Unknown terms become warnings.
-2. **Select.** The provider fan-out (`src/search/fanout.ts`) runs every provider operation (people search, company search, company profile, appointments, cross-reference). A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing filter (industry, region, company…) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
+2. **Select.** The provider fan-out (`src/search/fanout.ts`) runs every provider operation (people search, company search, company profile, appointments, cross-reference). A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing Search Filter (industry, region, company…, as declared in `filters.ts`) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
 3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue. This holds for every operation, not only people search.
 4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked, through the same fan-out, about the companies already found. Their records corroborate existing people and never add new ones. A provider the caller named but that cannot cross-reference is reported as skipped, with the reason.
 5. **Cluster.** Records are linked only on a strong identifier. Each Person's appointments group by company and Role Category. Disagreeing fields become `conflicts`. Similar names become `candidateMatches`.
