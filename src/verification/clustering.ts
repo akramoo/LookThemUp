@@ -11,6 +11,18 @@ import { assessPerson, REGISTRY_LINEAGES } from './status.js';
 
 export interface ClusterOptions {
   freshnessDays: number;
+  /**
+   * Ids of Officer Records that still take part in deciding who is the same person but never appear
+   * in a Person (the Suppression List hides them). A Person's records, appointments and links are
+   * only the shown ones.
+   */
+  hidden?: ReadonlySet<string>;
+}
+
+export interface ClusteredPerson {
+  person: Person;
+  /** Every Officer Record of the Person's identity, shown or hidden. */
+  memberIds: string[];
 }
 
 class UnionFind {
@@ -38,6 +50,11 @@ export function companyKey(o: Pick<OfficerRecord, 'company'>): string {
 }
 
 export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): Person[] {
+  return clusterRecords(records, opts).map((c) => c.person);
+}
+
+export function clusterRecords(records: OfficerRecord[], opts: ClusterOptions): ClusteredPerson[] {
+  const hidden = opts.hidden ?? new Set<string>();
   const recs = records.filter((r) => r.personKind === 'natural');
   const uf = new UnionFind(recs.length);
 
@@ -76,8 +93,10 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
     clusters.set(root, [...(clusters.get(root) ?? []), i]);
   });
 
-  const people: Array<Person & { _records: OfficerRecord[]; _birth?: string }> = [];
-  for (const idxs of clusters.values()) {
+  const people: Array<Person & { _records: OfficerRecord[]; _birth?: string; _memberIds: string[] }> = [];
+  for (const all of clusters.values()) {
+    const idxs = all.filter((i) => !hidden.has(recs[i]!.id));
+    if (!idxs.length) continue;
     const members = idxs.map((i) => recs[i]!);
     const preferred = members.find((m) => m.provenance.lineage === 'wikidata') ?? members[0]!;
     const personId = stableId('per', ...members.map((m) => m.id).sort());
@@ -96,6 +115,7 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
       overallStatus: 'unverified',
       retrievedAt: members.map((m) => m.provenance.retrievedAt).sort()[0]!,
       _records: members,
+      _memberIds: all.map((i) => recs[i]!.id),
       _birth: members.find((m) => m.hints?.birthYearMonth)?.hints?.birthYearMonth,
     });
   }
@@ -132,7 +152,10 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
   const dropped = new Set(people.filter((p) => p._records.every((r) => r.hints?.corroborationOnly)).map((p) => p.id));
   return people
     .filter((p) => !dropped.has(p.id))
-    .map(({ _records, _birth, ...p }) => ({ ...p, candidateMatches: p.candidateMatches.filter((c) => !dropped.has(c.personId)) }));
+    .map(({ _records, _birth, _memberIds, ...p }) => ({
+      person: { ...p, candidateMatches: p.candidateMatches.filter((c) => !dropped.has(c.personId)) },
+      memberIds: _memberIds,
+    }));
 }
 
 /** Lineages of same-name records at this Appointment's company that were not merged into the Person. */

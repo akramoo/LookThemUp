@@ -16,11 +16,12 @@ import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
 import type { Provider } from '../providers/types.js';
+import { stripHints } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
 import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
-import { clusterPeople, companyKey } from '../verification/clustering.js';
+import { clusterPeople } from '../verification/clustering.js';
 import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 
 export { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS } from '../search/queries.js';
@@ -50,7 +51,7 @@ export class LookThemUp {
   readonly executor: ProfileExecutor;
 
   constructor(readonly deps: LookThemUpDeps) {
-    this.executor = new ProfileExecutor(deps.orchestrator, deps.web, deps.config.verification.freshnessDays);
+    this.executor = new ProfileExecutor(deps.orchestrator, deps.web);
   }
 
   // ---------- providers & coverage ----------
@@ -160,20 +161,16 @@ export class LookThemUp {
     }
     if (!name) throw new LookThemUpError('INVALID_INPUT', 'Give a name, or resultSetId + personId.');
     const { records, reports } = await this.deps.orchestrator.personAppointments(name, { countries: ref.countries, providers: ref.providers });
-    const warnings: string[] = [];
-    const filtered = executiveOnly ? records.filter((r) => EXECUTIVE.has(r.roleCategory)) : records;
-    const rs = this.deps.orchestrator.finish('people', { history: name, executiveOnly }, filtered, [], reports, warnings, {
-      save: false,
-      keep: (p) => {
-        if (anchor) return p.appointments.some((a) => anchor!.appointments.some((b) => companyKey({ company: a.company }) === companyKey({ company: b.company })));
-        if (ref.company) return p.appointments.some((a) => companyMatches(a.company, ref.company!));
-        return true;
-      },
+    const officerRecords = executiveOnly ? records.filter((r) => EXECUTIVE.has(r.roleCategory)) : records;
+    return this.deps.orchestrator.assembler.assemble({
+      kind: 'people',
+      query: { history: name, executiveOnly },
+      officerRecords,
+      companies: [],
+      providerReports: reports,
+      warnings: ['Recherche d’entreprises lists only current appointments without dates; Wikidata adds dated CEO/founder/chair roles for notable companies.'],
+      options: { appointmentScope: anchor ? { sameCompaniesAs: anchor } : ref.company ? { company: ref.company } : undefined, warnOnNamesakes: true },
     });
-    if (rs.people.length > 1) rs.warnings.push(`${rs.people.length} different people share this name; each is listed separately with its own appointments.`);
-    rs.warnings.push('Recherche d’entreprises lists only current appointments without dates; Wikidata adds dated CEO/founder/chair roles for notable companies.');
-    this.deps.storage.saveResultSet(rs);
-    return rs;
   }
 
   // ---------- profiles ----------
@@ -334,10 +331,6 @@ function safe<T>(f: () => T): T | undefined {
   } catch {
     return undefined;
   }
-}
-
-function stripHints<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }
 
 export type { OfficerRecord };
