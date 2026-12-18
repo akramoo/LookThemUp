@@ -155,6 +155,11 @@ export const Appointment = z.object({
   statusReasons: z.array(z.string()),
   evidence: z.array(Evidence),
   conflicts: z.array(FieldConflict),
+  /**
+   * Lineages of same-name records at this company that were not merged into the Person (no Strong Identifier).
+   * They count toward corroboration, so they are kept for re-verification.
+   */
+  corroboratingLineages: z.array(z.string()).optional(),
   /** How the company matched the requested industries: by registry code, by keyword (inferred), or not checked. */
   industryMatch: z.enum(['registry_code', 'inferred', 'none', 'not_checked']).optional(),
 });

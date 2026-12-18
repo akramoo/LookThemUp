@@ -3,15 +3,14 @@
  */
 import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { SourceKind, type Claim, type Evidence, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
+import { SourceKind, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
 import { LookThemUpError } from '../core/errors.js';
-import { nowIso } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
 import type { WebFetcher } from '../extraction/web.js';
 import { toCsv, toJson } from '../export/index.js';
 import type { Logger } from '../logging/index.js';
 import { resolveCountries } from '../normalization/geo.js';
-import { companyMatches, isSamePersonName } from '../normalization/names.js';
+import { companyMatches } from '../normalization/names.js';
 import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
@@ -21,8 +20,7 @@ import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../sea
 import type { Storage } from '../storage/db.js';
 import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
-import { appointmentEvidence, backgroundClaim, backgroundEvidence, findMention } from '../verification/evidence.js';
-import { bestStatus, computeStatus } from '../verification/status.js';
+import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 
 export const VerifySource = z.object({
   url: z.url(),
@@ -212,96 +210,66 @@ export class LookThemUp {
   // ---------- verification ----------
 
   async verifyPerson(input: PersonRefInput & { sources?: VerifySource[]; backgroundCriterion?: string }) {
-    const warnings: string[] = [];
-    let person: Person;
-    let rs: ResultSet | undefined;
-    if (input.resultSetId && input.personId) {
-      ({ person, rs } = this.personFromResultSet(input.resultSetId, input.personId));
-      person = structuredClone(person);
-    } else {
-      const found = await this.getPersonProfile(input);
-      if (!found.people.length) throw new LookThemUpError('NOT_FOUND', `No registry record found for ${input.name}`, { hint: 'Check the spelling, or pass sources to record web evidence for an unlisted person.' });
-      if (found.people.length > 1) {
-        return { status: 'ambiguous' as const, candidates: found.people.map((p) => ({ personId: p.id, fullName: p.fullName, appointments: p.appointments.map((a) => `${a.role} @ ${a.company.name}`) })), resultSetId: found.resultSetId, warnings: found.warnings };
-      }
-      person = found.people[0]!;
-      rs = found.resultSetId ? this.deps.storage.getResultSet(found.resultSetId) : undefined;
-    }
+    const subject = await this.personToVerify(input);
+    if (subject.status === 'ambiguous') return subject;
+    const { person, rs } = subject;
 
-    // 1. Re-check registries & other sources for the same appointments.
     const { records: rechecked, reports } = await this.deps.orchestrator.personAppointments(person.fullName, { countries: input.countries ?? person.countries, providers: input.providers });
-    const { kept: records } = this.deps.suppression.hideRecords(rechecked);
-    const otherAppointments: Array<{ fullName: string; role: string; company: string; provider: string; sourceUrl?: string; note: string }> = [];
-    for (const appt of person.appointments) {
-      const key = companyKey({ company: appt.company });
-      const matching = records.filter((r) => companyKey(r) === key && isSamePersonName(r.fullName, person.fullName));
-      for (const m of matching) {
-        if (!appt.sources.some((s) => s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl)) appt.sources.push(m.provenance);
-        else appt.sources = appt.sources.map((s) => (s.provider === m.provenance.provider && s.sourceUrl === m.provenance.sourceUrl ? m.provenance : s));
-        if (m.current === false && appt.current === true) appt.conflicts.push({ field: 'current', values: [{ value: 'false', provider: m.provenance.provider, sourceUrl: m.provenance.sourceUrl }] });
-        if (m.startDate && !appt.startDate) appt.startDate = m.startDate;
-      }
-    }
-    const known = new Set(person.appointments.map((a) => companyKey({ company: a.company })));
-    for (const r of records) {
-      if (known.has(companyKey(r))) continue;
-      otherAppointments.push({
-        fullName: r.fullName,
-        role: r.role,
-        company: r.company.name,
-        provider: r.provenance.provider,
-        sourceUrl: r.provenance.sourceUrl,
-        note: 'Same or similar name at another company. Not linked: re-checks cannot use a strong identifier. Use get_professional_history to see it grouped.',
-      });
-    }
+    const { kept: recheck } = this.deps.suppression.hideRecords(rechecked);
+    const { pages, warnings } = await this.fetchPages(input.sources ?? []);
+    const outcome = verify({
+      person,
+      pages,
+      recheck,
+      background: this.backgroundCriterion(input.backgroundCriterion, rs),
+      freshnessDays: this.deps.config.verification.freshnessDays,
+    });
 
-    // 2. Web evidence.
-    const added: Evidence[] = [];
-    const profile = rs?.profile ? safe(() => this.deps.profiles.get(rs!.profile!)) : undefined;
-    const criterion = input.backgroundCriterion ?? profile?.background?.criterion;
-    const keywords = profile?.background?.keywords ?? [];
-    const bgEvidence: Evidence[] = [...(person.claims.find((c) => c.kind === 'background')?.evidence ?? [])];
-    for (const src of input.sources ?? []) {
+    if (rs) {
+      rs.people = rs.people.map((p) => (p.id === outcome.person.id ? outcome.person : p));
+      this.deps.storage.saveResultSet(rs);
+    }
+    return {
+      status: 'verified' as const,
+      person: outcome.person,
+      evidenceAdded: outcome.evidenceAdded,
+      otherAppointments: outcome.otherAppointments,
+      providerReports: reports,
+      resultSetId: rs?.id,
+      warnings: [...warnings, ...outcome.warnings],
+    };
+  }
+
+  /** The person to verify: from a Result Set, or found by name. A name shared by several people is returned for the caller to choose. */
+  private async personToVerify(input: PersonRefInput) {
+    if (input.resultSetId && input.personId) return { status: 'ready' as const, ...this.personFromResultSet(input.resultSetId, input.personId) };
+    const found = await this.getPersonProfile(input);
+    if (!found.people.length) throw new LookThemUpError('NOT_FOUND', `No registry record found for ${input.name}`, { hint: 'Check the spelling, or pass sources to record web evidence for an unlisted person.' });
+    if (found.people.length > 1) {
+      return { status: 'ambiguous' as const, candidates: found.people.map((p) => ({ personId: p.id, fullName: p.fullName, appointments: p.appointments.map((a) => `${a.role} @ ${a.company.name}`) })), resultSetId: found.resultSetId, warnings: found.warnings };
+    }
+    return { status: 'ready' as const, person: found.people[0]!, rs: found.resultSetId ? this.deps.storage.getResultSet(found.resultSetId) : undefined };
+  }
+
+  private async fetchPages(sources: VerifySource[]): Promise<{ pages: VerificationPage[]; warnings: string[] }> {
+    const pages: VerificationPage[] = [];
+    const warnings: string[] = [];
+    for (const src of sources) {
       try {
-        const page = await this.deps.web.fetchPage(src.url);
-        const mention = findMention(page, person);
-        if (!mention.nameFound) warnings.push(`${src.url} does not name ${person.fullName}.`);
-        for (const appt of person.appointments) {
-          const ev = appointmentEvidence(page, mention, appt, src.sourceKind);
-          appt.evidence = [...appt.evidence.filter((e) => e.id !== ev.id), ev];
-          added.push(ev);
-        }
-        if (criterion) {
-          const { evidence } = backgroundEvidence(page, mention, { criterion, sourceKind: src.sourceKind, confirmedSelfIdentification: src.confirmedSelfIdentification, keywords });
-          const i = bgEvidence.findIndex((e) => e.id === evidence.id);
-          if (i >= 0) bgEvidence[i] = evidence;
-          else bgEvidence.push(evidence);
-          added.push(evidence);
-        }
+        pages.push({ page: await this.deps.web.fetchPage(src.url), sourceKind: src.sourceKind, confirmedSelfIdentification: src.confirmedSelfIdentification });
       } catch (err) {
         const e = err instanceof LookThemUpError ? err : new LookThemUpError('INTERNAL', String(err));
         warnings.push(`${src.url}: ${e.message}${e.hint ? ` (${e.hint})` : ''}`);
       }
     }
-    if (criterion) {
-      const claim: Claim = backgroundClaim(criterion, bgEvidence);
-      person.claims = [...person.claims.filter((c) => c.kind !== 'background'), claim];
-    }
+    return { pages, warnings };
+  }
 
-    // 3. Recompute statuses.
-    for (const appt of person.appointments) {
-      const r = computeStatus({ sources: appt.sources, current: appt.current, conflicts: appt.conflicts, evidence: appt.evidence, corroboratingLineages: [], freshnessDays: this.deps.config.verification.freshnessDays });
-      appt.verificationStatus = r.status;
-      appt.statusReasons = r.reasons;
-    }
-    person.overallStatus = bestStatus(person.appointments.map((a) => a.verificationStatus));
-    person.lastVerifiedAt = nowIso();
-
-    if (rs) {
-      rs.people = rs.people.map((p) => (p.id === person.id ? person : p));
-      this.deps.storage.saveResultSet(rs);
-    }
-    return { status: 'verified' as const, person, evidenceAdded: added, otherAppointments, providerReports: reports, resultSetId: rs?.id, warnings };
+  /** The Background Claim criterion: given by the caller, or the one from the Research Profile that produced the Result Set. */
+  private backgroundCriterion(given: string | undefined, rs: ResultSet | undefined): BackgroundCriterion | undefined {
+    const profile = rs?.profile ? safe(() => this.deps.profiles.get(rs.profile!)) : undefined;
+    const criterion = given ?? profile?.background?.criterion;
+    return criterion ? { criterion, keywords: profile?.background?.keywords ?? [] } : undefined;
   }
 
   // ---------- results & data ----------

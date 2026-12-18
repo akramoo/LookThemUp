@@ -4,15 +4,13 @@
  * same name plus the same published birth month/year. Anything weaker is a Candidate Match.
  * Birth data is read from in-memory hints only and never copied into the output (Q6).
  */
-import type { Appointment, CandidateMatch, Evidence, FieldConflict, OfficerRecord, Person } from '../core/domain.js';
+import type { Appointment, CandidateMatch, FieldConflict, OfficerRecord, Person } from '../core/domain.js';
 import { stableId } from '../core/ids.js';
 import { isSameName, normalizeName, possibleSamePerson } from '../normalization/names.js';
-import { bestStatus, computeStatus, REGISTRY_LINEAGES } from './status.js';
+import { assessPerson, REGISTRY_LINEAGES } from './status.js';
 
 export interface ClusterOptions {
   freshnessDays: number;
-  /** Existing evidence keyed by appointment id, re-applied when statuses are recomputed. */
-  evidenceByAppointment?: Map<string, Evidence[]>;
 }
 
 class UnionFind {
@@ -124,29 +122,10 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
 
   for (const p of people) {
     for (const appt of p.appointments) {
-      const key = appointmentCompanyKey(appt);
-      const corroborating: string[] = [];
-      for (const cm of p.candidateMatches) {
-        if (!cm.reason.startsWith('same name at the same company')) continue;
-        const other = people.find((x) => x.id === cm.personId)!;
-        for (const r of other._records) if (companyKey(r) === key) corroborating.push(r.provenance.lineage);
-      }
-      const evidence = [...appt.evidence, ...(opts.evidenceByAppointment?.get(appt.id) ?? [])];
-      const { status, reasons } = computeStatus({
-        sources: appt.sources,
-        current: appt.current,
-        conflicts: appt.conflicts,
-        evidence,
-        corroboratingLineages: corroborating,
-        freshnessDays: opts.freshnessDays,
-      });
-      appt.evidence = dedupeEvidence(evidence);
-      appt.verificationStatus = status;
-      appt.statusReasons = corroborating.length
-        ? [...reasons, 'Independent support comes from a same-name record at the same company that is not merged into this Person (see candidateMatches).']
-        : reasons;
+      const lineages = corroboratingLineages(p, appt, people);
+      if (lineages.length) appt.corroboratingLineages = lineages;
     }
-    p.overallStatus = bestStatus(p.appointments.map((a) => a.verificationStatus));
+    assessPerson(p, opts.freshnessDays);
   }
 
   // People made only of cross-reference records are not results in their own right.
@@ -156,8 +135,16 @@ export function clusterPeople(records: OfficerRecord[], opts: ClusterOptions): P
     .map(({ _records, _birth, ...p }) => ({ ...p, candidateMatches: p.candidateMatches.filter((c) => !dropped.has(c.personId)) }));
 }
 
-function appointmentCompanyKey(a: Appointment): string {
-  return companyKey({ company: a.company });
+/** Lineages of same-name records at this Appointment's company that were not merged into the Person. */
+function corroboratingLineages(person: Person, appt: Appointment, people: Array<Person & { _records: OfficerRecord[] }>): string[] {
+  const key = companyKey({ company: appt.company });
+  const lineages = new Set<string>();
+  for (const cm of person.candidateMatches) {
+    if (!cm.reason.startsWith('same name at the same company')) continue;
+    const other = people.find((x) => x.id === cm.personId)!;
+    for (const r of other._records) if (companyKey(r) === key) lineages.add(r.provenance.lineage);
+  }
+  return [...lineages];
 }
 
 function buildAppointments(personId: string, members: OfficerRecord[]): Appointment[] {
@@ -200,10 +187,4 @@ function buildAppointments(personId: string, members: OfficerRecord[]): Appointm
     });
   }
   return out;
-}
-
-function dedupeEvidence(e: Evidence[]): Evidence[] {
-  const seen = new Map<string, Evidence>();
-  for (const x of e) seen.set(x.id, x);
-  return [...seen.values()];
 }

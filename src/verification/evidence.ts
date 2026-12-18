@@ -24,6 +24,11 @@ export function scrubReligion(s: string): string {
   return s.replace(RELIGION_TERMS, '[…]');
 }
 
+/** The lineage of a public page: its host, so pages from one site never count as independent of each other. */
+export function webLineage(page: Pick<FetchedPage, 'finalUrl'>): string {
+  return `web:${new URL(page.finalUrl).hostname.replace(/^www\./, '')}`;
+}
+
 export function findMention(page: FetchedPage, person: Pick<Person, 'fullName' | 'sourcedNames'>): PageMention {
   const hay = normalizeLatin(page.text);
   const candidates = [...new Set([person.fullName, ...person.sourcedNames, ...searchVariants(person.fullName, 4)])];
@@ -68,7 +73,6 @@ function snippetAround(text: string, name: string, radius = 280): string {
 
 /** Evidence that a page supports (or does not support) an Appointment. */
 export function appointmentEvidence(page: FetchedPage, mention: PageMention, appt: Appointment, sourceKind: SourceKind): Evidence {
-  const host = new URL(page.finalUrl).hostname.replace(/^www\./, '');
   const company = mention.companyFound(appt.company.name);
   const outcome = mention.nameFound && company ? 'supports' : 'inconclusive';
   return {
@@ -76,7 +80,7 @@ export function appointmentEvidence(page: FetchedPage, mention: PageMention, app
     subject: `appointment:${appt.id}`,
     sourceKind,
     sourceUrl: page.finalUrl,
-    lineage: `web:${host}`,
+    lineage: webLineage(page),
     publishedAt: page.publishedAt,
     retrievedAt: page.retrievedAt,
     description:
@@ -100,7 +104,6 @@ export interface BackgroundInput {
 
 /** Evidence + Claim status for a Background Claim from one page. */
 export function backgroundEvidence(page: FetchedPage, mention: PageMention, input: BackgroundInput): { evidence: Evidence; keywordHit?: string } {
-  const host = new URL(page.finalUrl).hostname.replace(/^www\./, '');
   const selfKind = SELF_IDENTIFICATION_KINDS.has(input.sourceKind);
   const textNorm = normalizeLatin(page.text);
   const keywordHit = input.keywords.find((k) => textNorm.includes(normalizeLatin(k)));
@@ -113,7 +116,7 @@ export function backgroundEvidence(page: FetchedPage, mention: PageMention, inpu
       subject: 'background',
       sourceKind: input.sourceKind,
       sourceUrl: page.finalUrl,
-      lineage: `web:${host}`,
+      lineage: webLineage(page),
       publishedAt: page.publishedAt,
       retrievedAt: page.retrievedAt,
       description: [

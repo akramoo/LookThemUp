@@ -6,7 +6,7 @@
  *    Appointment, and the candidate's page becomes Evidence (Background Claims per ADR-0001).
  */
 import { z } from 'zod';
-import { SourceKind, type Claim, type Evidence, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
+import { SourceKind, type OfficerRecord, type Person, type ProviderReport, type ResultSet } from '../core/domain.js';
 import { LookThemUpError, toStructuredError } from '../core/errors.js';
 import { nowIso, stableId } from '../core/ids.js';
 import { extractListing, type FetchedPage, type WebFetcher } from '../extraction/web.js';
@@ -16,8 +16,8 @@ import { categorizeRoleLabel } from '../normalization/roles.js';
 import { mergeReports } from '../search/fanout.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
-import { clusterPeople } from '../verification/clustering.js';
-import { appointmentEvidence, backgroundClaim, backgroundEvidence, findMention } from '../verification/evidence.js';
+import { webLineage } from '../verification/evidence.js';
+import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 import { discoveryMode, minimumStatusFor, type ResearchProfile } from './schema.js';
 
 export const SeedCandidate = z.object({
@@ -156,42 +156,6 @@ export class ProfileExecutor {
       }
     }
 
-    // First clustering pass (deterministic ids) to attach appointment evidence; the final pass recomputes statuses.
-    const prelim = clusterPeople(allRecords, { freshnessDays: this.freshnessDays });
-    const evidenceByAppointment = new Map<string, Evidence[]>();
-    const claimsByPerson = new Map<string, Claim[]>();
-    const ambiguous = new Map<number, number>();
-    for (const person of prelim) {
-      const idxs = new Set(person.links.flatMap((l) => recordCandidate.get(l.officerRecordId) ?? []));
-      const bgEvidence: Evidence[] = [];
-      for (const idx of idxs) {
-        ambiguous.set(idx, (ambiguous.get(idx) ?? 0) + 1);
-        const page = pageFor.get(idx);
-        const c = list[idx]!;
-        if (!page) continue;
-        const mention = findMention(page, person);
-        for (const appt of person.appointments) {
-          if (appt.sources.every((s) => s.lineage.startsWith('web:'))) continue; // the page itself is the only source
-          const ev = appointmentEvidence(page, mention, appt, c.sourceKind === 'company_website' ? 'company_website' : c.sourceKind);
-          evidenceByAppointment.set(appt.id, [...(evidenceByAppointment.get(appt.id) ?? []), ev]);
-        }
-        if (p.background) {
-          bgEvidence.push(
-            backgroundEvidence(page, mention, {
-              criterion: p.background.criterion,
-              sourceKind: c.sourceKind,
-              confirmedSelfIdentification: c.confirmedSelfIdentification,
-              keywords: p.background.keywords,
-            }).evidence,
-          );
-        }
-      }
-      if (p.background) claimsByPerson.set(person.id, [backgroundClaim(p.background.criterion, bgEvidence)]);
-    }
-    for (const [idx, n] of ambiguous) {
-      if (n > 1) warnings.push(`Candidate "${list[idx]!.name}" matches ${n} different registry people; their Background Claims stay needs_review until you confirm which one the source means.`);
-    }
-
     // Industry criterion: keep people with at least one appointment in the profile's industries (when checkable).
     const naf = new Set(resolveIndustries(p.industries).flatMap((i) => i.naf));
     const industryOk = (person: Person) => {
@@ -214,16 +178,44 @@ export class ProfileExecutor {
     return this.orchestrator.finish('profile', { profile: p.name, candidates: list.length }, allRecords, [], reports, warnings, {
       minimumStatus: minimumStatusFor(p),
       profile: p.name,
-      evidenceByAppointment,
-      claimsFor: (person) => claimsByPerson.get(person.id) ?? (p.background ? [backgroundClaim(p.background.criterion, [])] : []),
+      verify: (people) => this.verifyAgainstPages(people, { list, recordCandidate, pageFor, background: p.background, warnings }),
       keep: industryOk,
     });
   }
+
+  /** Hands each Person the pages of the candidates they were found for; the verification module does the rest. */
+  private verifyAgainstPages(people: Person[], run: CandidateRun): Person[] {
+    const peoplePerCandidate = new Map<number, number>();
+    const verified = people.map((person) => {
+      const pages: VerificationPage[] = [];
+      for (const idx of new Set(person.links.flatMap((l) => run.recordCandidate.get(l.officerRecordId) ?? []))) {
+        peoplePerCandidate.set(idx, (peoplePerCandidate.get(idx) ?? 0) + 1);
+        const page = run.pageFor.get(idx);
+        const c = run.list[idx]!;
+        if (page) pages.push({ page, sourceKind: c.sourceKind, confirmedSelfIdentification: c.confirmedSelfIdentification });
+      }
+      const outcome = verify({ person, pages, background: run.background, freshnessDays: this.freshnessDays });
+      run.warnings.push(...outcome.warnings);
+      return outcome.person;
+    });
+    for (const [idx, n] of peoplePerCandidate) {
+      if (n > 1) run.warnings.push(`Candidate "${run.list[idx]!.name}" matches ${n} different registry people; their Background Claims stay needs_review until you confirm which one the source means.`);
+    }
+    return verified;
+  }
+}
+
+interface CandidateRun {
+  list: SeedCandidate[];
+  /** Candidates (by index in `list`) each Officer Record was found for. */
+  recordCandidate: Map<string, number[]>;
+  pageFor: Map<number, FetchedPage | undefined>;
+  background?: BackgroundCriterion;
+  warnings: string[];
 }
 
 /** A candidate with no registry match still becomes an (unverified) record so it is not silently dropped. */
 function candidateRecord(c: SeedCandidate): OfficerRecord {
-  const host = new URL(c.sourceUrl).hostname.replace(/^www\./, '');
   return {
     id: stableId('off', 'seed', c.sourceUrl, c.name),
     personKind: 'natural',
@@ -233,7 +225,7 @@ function candidateRecord(c: SeedCandidate): OfficerRecord {
     roleCategory: c.role ? categorizeRoleLabel(c.role) : 'other',
     company: { name: c.company ?? 'Unknown company' },
     current: null,
-    provenance: { provider: 'seed', lineage: `web:${host}`, sourceUrl: c.sourceUrl, retrievedAt: nowIso() },
+    provenance: { provider: 'seed', lineage: webLineage({ finalUrl: c.sourceUrl }), sourceUrl: c.sourceUrl, retrievedAt: nowIso() },
   };
 }
 

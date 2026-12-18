@@ -3,7 +3,7 @@
  * (selection, failure isolation and ProviderReports live there), aggregates and clusters results,
  * applies the Suppression List, and returns a Result Set.
  */
-import type { Claim, Company, Evidence, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
+import type { Company, OfficerRecord, Person, ProviderReport, ResultSet, VerificationStatus } from '../core/domain.js';
 import { LookThemUpError } from '../core/errors.js';
 import { nowIso, randomId } from '../core/ids.js';
 import type { AppConfig } from '../config/index.js';
@@ -249,8 +249,8 @@ export class Orchestrator {
       save?: boolean;
       profile?: string;
       limit?: number;
-      evidenceByAppointment?: Map<string, Evidence[]>;
-      claimsFor?: (person: Person) => Claim[];
+      /** Verifies the clustered People (page Evidence, Background Claims) before the filters run. */
+      verify?: (people: Person[]) => Person[];
       keep?: (person: Person) => boolean;
     },
   ): ResultSet {
@@ -258,8 +258,8 @@ export class Orchestrator {
     const { companies: shownCompanies, hidden: hiddenOfficers } = this.deps.suppression.hideCompanyOfficers(companies);
     const suppressedCount = hiddenRecords + hiddenOfficers;
 
-    let people = clusterPeople(kept, { freshnessDays: this.deps.config.verification.freshnessDays, evidenceByAppointment: o.evidenceByAppointment });
-    if (o.claimsFor) for (const p of people) p.claims = o.claimsFor(p);
+    let people = clusterPeople(kept, { freshnessDays: this.deps.config.verification.freshnessDays });
+    if (o.verify) people = o.verify(people);
     let excluded = 0;
     if (o.keep) {
       const before = people.length;
