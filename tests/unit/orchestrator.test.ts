@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Provider } from '../../src/providers/types.js';
 import { RECHERCHE_ENTREPRISES_DESCRIPTOR } from '../../src/providers/recherche-entreprises/index.js';
 import { defaultRoutes } from '../fixtures/routes.js';
-import { fakeFetch, json, makeApp } from '../helpers.js';
+import { createApp } from '../../src/app/create.js';
+import { silentLogger } from '../../src/logging/index.js';
+import { Storage } from '../../src/storage/db.js';
+import { fakeFetch, json, makeApp, testConfig } from '../helpers.js';
 
 describe('search orchestration', () => {
   it('queries several providers, normalises and clusters people, and keeps provenance', async () => {
@@ -101,6 +104,11 @@ describe('companies', () => {
   });
 });
 
+type App = ReturnType<typeof makeApp>;
+const karimSearch = (app: App) => app.searchPeople({ name: 'Karim Exemple', countries: ['FR'], crossReference: false, providers: ['recherche-entreprises'] });
+const companySearch = (app: App) => app.searchCompanies({ name: 'exemple', providers: ['recherche-entreprises'] });
+const officersOf = (rs: { companies: Array<{ name: string; officers: Array<{ fullName: string }> }> }) => rs.companies.flatMap((c) => c.officers.map((o) => `${o.fullName} @ ${c.name}`));
+
 describe('suppression and retention', () => {
   it('forget removes a person everywhere and keeps them out of later results', async () => {
     const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
@@ -112,6 +120,81 @@ describe('suppression and retention', () => {
     const again = await app.searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
     expect(again.people.some((p) => p.fullName === 'Yasmine Fictif')).toBe(false);
     expect(again.warnings.join(' ')).toMatch(/Suppression List/);
+  });
+
+  it.each([
+    ['a company name', 'Exemple Logiciel'],
+    ['a SIREN with spaces', '900 000 001'],
+  ])('forget at a company given as %s keeps the person out of later people searches', async (_label, company) => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    app.forget({ name: 'Yasmine Fictif', company });
+    const rs = await app.searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
+    expect(rs.people.some((p) => p.fullName === 'Yasmine Fictif')).toBe(false);
+    expect(rs.warnings.join(' ')).toMatch(/1 record\(s\) hidden by the Suppression List/);
+  });
+
+  it('a name-only removal hides every namesake; a company-scoped one hides only that company', async () => {
+    const nameOnly = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    nameOnly.forget({ name: 'Karim Exemple' });
+    expect((await karimSearch(nameOnly)).people).toHaveLength(0);
+
+    const scoped = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    scoped.forget({ name: 'Karim Exemple', company: 'Demo Telecom' });
+    const rs = await karimSearch(scoped);
+    const companies = rs.people.flatMap((p) => p.appointments.map((a) => a.company.name)).toSorted();
+    expect(companies).toEqual(['AUTRE SOCIETE', 'EXEMPLE LOGICIEL']);
+    expect(rs.warnings.join(' ')).toMatch(/1 record\(s\) hidden by the Suppression List/);
+  });
+
+  it('company search and company profile no longer list a suppressed person as an officer', async () => {
+    const nameOnly = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    expect(officersOf(await companySearch(nameOnly))).toContain('Yasmine Fictif @ EXEMPLE LOGICIEL');
+    nameOnly.forget({ name: 'Yasmine Fictif' });
+    const hidden = await companySearch(nameOnly);
+    expect(officersOf(hidden).join()).not.toContain('Yasmine Fictif');
+    expect(hidden.warnings.join(' ')).toMatch(/hidden by the Suppression List/);
+    const profile = await nameOnly.getCompanyProfile({ registrationNumber: '900000001' });
+    expect(profile.company!.officers.map((o) => o.fullName)).not.toContain('Yasmine Fictif');
+    expect(profile.company!.officers.map((o) => o.fullName)).toContain('Karim Exemple');
+    expect(profile.warnings.join(' ')).toMatch(/hidden by the Suppression List/);
+
+    const scoped = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    scoped.forget({ name: 'Karim Exemple', company: 'Demo Telecom' });
+    expect(officersOf(await companySearch(scoped))).toEqual(expect.arrayContaining(['Karim Exemple @ EXEMPLE LOGICIEL']));
+    expect(officersOf(await companySearch(scoped)).join()).not.toContain('@ DEMO TELECOM');
+    const kept = await scoped.getCompanyProfile({ registrationNumber: '900000001' });
+    expect(kept.company!.officers.map((o) => o.fullName)).toContain('Karim Exemple');
+  });
+
+  it('verification leaves suppressed records out of "other appointments"', async () => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    const rs = await karimSearch(app);
+    const karim = rs.people.find((p) => p.appointments.length === 2)!;
+    const others = async () => {
+      const v = await app.verifyPerson({ resultSetId: rs.id, personId: karim.id, providers: ['recherche-entreprises'] });
+      if (v.status !== 'verified') throw new Error('expected a verified person');
+      return v.otherAppointments.map((o) => o.company);
+    };
+    expect(await others()).toContain('AUTRE SOCIETE');
+    app.forget({ name: 'Karim Exemple', company: '900000003' });
+    expect(await others()).not.toContain('AUTRE SOCIETE');
+  });
+
+  it('professional history leaves out a suppressed appointment', async () => {
+    const app = makeApp({ fetch: fakeFetch(defaultRoutes()) });
+    app.forget({ name: 'Karim Exemple', company: 'Demo Telecom' });
+    const rs = await app.getProfessionalHistory({ name: 'Karim Exemple', countries: ['FR'], providers: ['recherche-entreprises'] });
+    const companies = rs.people.flatMap((p) => p.appointments.map((a) => a.company.name));
+    expect(companies).toContain('EXEMPLE LOGICIEL');
+    expect(companies).not.toContain('DEMO TELECOM');
+  });
+
+  it('still honours rows stored with raw company text', async () => {
+    const storage = Storage.inMemory();
+    storage.addSuppression({ nameKey: 'fictif yasmine', companyKey: '900 000 001', displayName: 'Yasmine Fictif', createdAt: new Date().toISOString() });
+    const app = createApp({ config: testConfig(), storage, logger: silentLogger(), fetch: fakeFetch(defaultRoutes()) });
+    const rs = await app.searchPeople({ countries: ['FR'], roles: ['CEO'], providers: ['recherche-entreprises'] });
+    expect(rs.people.some((p) => p.fullName === 'Yasmine Fictif')).toBe(false);
   });
 
   it('purge removes Result Sets but keeps the Suppression List', async () => {

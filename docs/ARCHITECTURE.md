@@ -32,6 +32,7 @@ LookThemUp is one TypeScript package with one application core. The CLI and the 
 | `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |
 | `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
 | `src/storage` | SQLite via better-sqlite3 |
+| `src/suppression` | The Suppression List: records a removal and decides whether an Officer Record, company officer or stored Person is suppressed. Every exit (people and company Result Sets, company profiles, verification, stored Result Sets) uses it |
 | `src/export` | JSON and CSV with provenance columns and licence attribution |
 
 ## Provider adapter design
