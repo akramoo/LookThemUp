@@ -1,3 +1,8 @@
+## Code
+
+- Module map and data flow: `docs/ARCHITECTURE.md`.
+- Review rules: `CODING_STANDARDS.md`. Run `pnpm check` before every commit; CI runs the same.
+
 ## Agent skills
 
 ### Issue tracker
