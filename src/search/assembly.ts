@@ -158,6 +158,7 @@ function inScope(person: Person, scope: AppointmentScope): boolean {
   return person.appointments.some((a) => keys.has(companyKey({ company: a.company })));
 }
 
-function stripHints<T>(v: T): T {
+/** The value without the in-memory `hints` (birth month/year) that must never leave the app. */
+export function stripHints<T>(v: T): T {
   return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }

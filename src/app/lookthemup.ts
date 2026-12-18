@@ -16,6 +16,7 @@ import { ProfileExecutor, type RunOverrides } from '../profiles/executor.js';
 import type { ProfileStore } from '../profiles/loader.js';
 import { ResearchProfile } from '../profiles/schema.js';
 import type { Provider } from '../providers/types.js';
+import { stripHints } from '../search/assembly.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { CompanyQueryInput, PeopleQueryInput, PersonRefInput } from '../search/queries.js';
 import type { Storage } from '../storage/db.js';
@@ -330,10 +331,6 @@ function safe<T>(f: () => T): T | undefined {
   } catch {
     return undefined;
   }
-}
-
-function stripHints<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v, (k, val) => (k === 'hints' ? undefined : val)));
 }
 
 export type { OfficerRecord };
