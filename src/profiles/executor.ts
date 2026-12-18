@@ -16,6 +16,7 @@ import { categorizeRoleLabel } from '../normalization/roles.js';
 import { mergeReports } from '../search/fanout.js';
 import type { Orchestrator } from '../search/orchestrator.js';
 import type { PeopleQueryInput } from '../search/queries.js';
+import { webLineage } from '../verification/evidence.js';
 import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 import { discoveryMode, minimumStatusFor, type ResearchProfile } from './schema.js';
 
@@ -215,7 +216,6 @@ interface CandidateRun {
 
 /** A candidate with no registry match still becomes an (unverified) record so it is not silently dropped. */
 function candidateRecord(c: SeedCandidate): OfficerRecord {
-  const host = new URL(c.sourceUrl).hostname.replace(/^www\./, '');
   return {
     id: stableId('off', 'seed', c.sourceUrl, c.name),
     personKind: 'natural',
@@ -225,7 +225,7 @@ function candidateRecord(c: SeedCandidate): OfficerRecord {
     roleCategory: c.role ? categorizeRoleLabel(c.role) : 'other',
     company: { name: c.company ?? 'Unknown company' },
     current: null,
-    provenance: { provider: 'seed', lineage: `web:${host}`, sourceUrl: c.sourceUrl, retrievedAt: nowIso() },
+    provenance: { provider: 'seed', lineage: webLineage({ finalUrl: c.sourceUrl }), sourceUrl: c.sourceUrl, retrievedAt: nowIso() },
   };
 }
 

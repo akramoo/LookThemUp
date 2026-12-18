@@ -50,7 +50,29 @@ const crossReferenceOnly = (): Provider => ({
   officersForCompanies: async () => [officerRecord('fake-wiki', 'wikidata')],
 });
 
+/** An independent source that finds people itself, so its same-name record survives as a Candidate Match. */
+const searchableWiki = (): Provider => ({
+  ...crossReferenceOnly(),
+  descriptor: {
+    ...crossReferenceOnly().descriptor,
+    capabilities: { searchCompanies: false, getCompany: false, searchPeople: true, personAppointments: false, appointmentDates: false },
+  },
+  searchPeople: async () => ({ items: [officerRecord('fake-wiki', 'wikidata')], hasMore: false, notes: [] }),
+});
+
 describe('Verification Status through verify_person', () => {
+  it('keeps the corroboration of a surviving Candidate Match when only the registry is re-checked', async () => {
+    const app = makeApp({ providers: [registry(), searchableWiki()] });
+    const rs = await app.searchPeople({ name: 'Karim Exemple', countries: ['FR'], crossReference: false });
+    const karim = rs.people.find((p) => p.appointments[0]!.sources.some((s) => s.lineage === 'rne'))!;
+    expect(karim.candidateMatches).toHaveLength(1);
+    expect(karim.appointments[0]!.verificationStatus).toBe('corroborated');
+
+    const v = await app.verifyPerson({ resultSetId: rs.id, personId: karim.id, providers: ['fake-registry'] });
+    if (v.status !== 'verified') throw new Error('expected a verified person');
+    expect(v.person.appointments[0]!.verificationStatus).toBe('corroborated');
+  });
+
   it('an Appointment corroborated only by a same-name record at the same company stays corroborated with no new sources', async () => {
     const app = makeApp({ providers: [registry(), crossReferenceOnly()] });
     const rs = await app.searchPeople({ name: 'Karim Exemple', countries: ['FR'] });

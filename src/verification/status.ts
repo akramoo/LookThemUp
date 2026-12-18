@@ -80,7 +80,7 @@ function independentLineages(i: StatusInput): Set<string> {
 }
 
 /** The one place an Appointment's Verification Status is set, from everything the Appointment carries. */
-function assessAppointment(appt: Appointment, freshnessDays: number, now?: number): void {
+function assessAppointment(appt: Appointment, freshnessDays: number): void {
   const corroboratingLineages = appt.corroboratingLineages ?? [];
   const { status, reasons } = computeStatus({
     sources: appt.sources,
@@ -89,7 +89,6 @@ function assessAppointment(appt: Appointment, freshnessDays: number, now?: numbe
     evidence: appt.evidence,
     corroboratingLineages,
     freshnessDays,
-    now,
   });
   appt.verificationStatus = status;
   appt.statusReasons = corroboratingLineages.length ? [...reasons, CORROBORATED_BY_SAME_NAME_RECORD] : reasons;

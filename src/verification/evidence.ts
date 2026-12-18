@@ -25,7 +25,7 @@ export function scrubReligion(s: string): string {
 }
 
 /** The lineage of a public page: its host, so pages from one site never count as independent of each other. */
-export function webLineage(page: FetchedPage): string {
+export function webLineage(page: Pick<FetchedPage, 'finalUrl'>): string {
   return `web:${new URL(page.finalUrl).hostname.replace(/^www\./, '')}`;
 }
 
