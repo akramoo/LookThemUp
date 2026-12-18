@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "lookthemup": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "src/bin.ts", "mcp", "start"],
+      "env": {
+        "LOOKTHEMUP_LOG_LEVEL": "warn"
+      }
+    }
+  }
+}

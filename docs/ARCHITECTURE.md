@@ -1,0 +1,80 @@
+# Architecture
+
+LookThemUp is one TypeScript package with one application core. The CLI and the MCP server are thin layers over the same services in `src/app/lookthemup.ts`. Neither contains business logic.
+
+```
+            ┌──────────── CLI (src/cli) ───────────┐   ┌──── MCP server (src/mcp) ────┐
+            │ commander, table/JSON/CSV output     │   │ 15 generic tools, Zod schemas│
+            └──────────────────┬───────────────────┘   └──────────────┬───────────────┘
+                               └──────────── LookThemUp services ─────┘
+                                          (src/app/lookthemup.ts)
+        ┌───────────────┬───────────────────┬──────────────────┬──────────────────────┐
+   Orchestrator    ProfileExecutor     verification       export              storage
+   (src/search)    (src/profiles)      (clustering,       (JSON/CSV with      (SQLite: Result Sets,
+        │                │              status, evidence)  attribution)        cache, Suppression List)
+        │                └── WebFetcher (robots.txt, Cheerio) ── Seed Sources / evidence pages
+        │
+   Provider adapters (src/providers/*) ── HttpClient (rate limit, retry, cache, error classes)
+   recherche-entreprises · inpi · wikidata
+```
+
+## Modules
+
+| Folder | Responsibility |
+|---|---|
+| `src/core` | Domain model (Zod schemas: Officer Record, Appointment, Person, Company, Evidence, Claim, Result Set), structured errors, ids |
+| `src/config` | Environment variables (+ `.env`) and an optional YAML config, validated with Zod |
+| `src/logging` | Pino logger, always on stderr (stdout is the MCP channel) |
+| `src/extraction` | `HttpClient` (timeouts, exponential backoff, Retry-After, per-provider rate limit and concurrency, cache, error classification, trace ids) and `WebFetcher` (robots.txt, per-host rate limit, HTML → text, listing extraction) |
+| `src/normalization` | Names (Unicode, French accents, Arabic script, transliteration skeleton, curated variants, Jaro-Winkler), roles (fr/en/ar → Role Categories), industries (alias table → NAF codes), geography (countries, groups, French regions) |
+| `src/providers` | One folder per adapter, plus the `Provider` contract (`types.ts`) and the factory (`registry.ts`) |
+| `src/search` | Query schemas shared by CLI and MCP; the orchestrator |
+| `src/verification` | Person clustering (strong identifiers, Candidate Matches, conflicts), Verification Status, evidence from web pages |
+| `src/profiles` | Research Profile schema, loader (built-in + user folders), executor (registry-first or seed-first) |
+| `src/storage` | SQLite via better-sqlite3 |
+| `src/export` | JSON and CSV with provenance columns and licence attribution |
+
+## Provider adapter design
+
+Each adapter implements `Provider` (`src/providers/types.ts`):
+
+- `descriptor`: id, coverage countries, auth kind and env vars, capabilities, supported filters, data fields, rate limit, licence, limitations, and integration status (`live-tested`, `documentation-verified` or `mocked`).
+- `isConfigured()` and `checkConnection()`.
+- Optional operations, declared in `capabilities`:
+  - `searchCompanies`, `getCompany`
+  - `searchPeople`, which returns Officer Records
+  - `getPersonAppointments`
+  - `officersForCompanies`, used to cross-reference companies by registration number
+
+The spec's `getPerson` and `getProfessionalHistory` are built in the services layer from these operations, because a registry has officer rows, not people.
+
+To add a provider:
+
+1. Write a folder under `src/providers/`.
+2. Add one line to `createProviders()`.
+
+The orchestrator, CLI, MCP tools, coverage reports and exports pick it up from its descriptor. A test in `tests/unit/orchestrator.test.ts` plugs in a fake Algerian registry this way, without changing the core.
+
+## Data flow: a people search
+
+1. **Normalise.** Role terms become Role Categories. Industry terms become NAF codes, or keywords flagged as inferred. Countries and groups become ISO codes, and regions become INSEE codes. The name is expanded into transliteration variants. Unknown terms become warnings.
+2. **Select.** A provider is used when it is enabled, configured, covers one of the countries and supports the operation. A provider that cannot apply a narrowing filter (industry, region, company…) is **skipped for discovery** and reported, so unfiltered results are never mixed in.
+3. **Run in parallel.** Each provider runs on its own. Failures become `providerReports[].error`, and the other providers continue.
+4. **Cross-reference.** Providers with `officersForCompanies` and a different lineage (Wikidata, and INPI for dates) are asked about the companies already found. Their records corroborate existing people and never add new ones.
+5. **Cluster.** Records are linked only on a strong identifier. Each Person's appointments group by company and Role Category. Disagreeing fields become `conflicts`. Similar names become `candidateMatches`.
+6. **Status.** Each appointment gets a Verification Status from its sources' lineages, freshness, current flag, conflicts and evidence.
+7. **Finish.** The Suppression List is applied, then the optional `minimumStatus` filter, then sorting and the limit. Birth hints are stripped. The Result Set is stored with an expiry date.
+
+A **seed-first profile** ([ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md)) changes the start of this flow:
+
+1. Candidates come from Seed Sources (listing pages with CSS selectors) or from the agent.
+2. Each candidate is searched by name with the profile's roles.
+3. Each candidate's page is fetched. It becomes appointment Evidence and a Background Claim (`needs_review` until the caller confirms Self-Identification).
+4. People whose registry companies fall outside the profile's industries are dropped.
+
+## Key decisions
+
+- [ADR-0001](adr/0001-background-claims-only-from-self-identification.md): Background Claims only from Self-Identification; religion never recorded.
+- [ADR-0002](adr/0002-seed-first-discovery-for-background-profiles.md): Seed-first discovery for background profiles.
+- [ADR-0003](adr/0003-free-first-provider-selection.md): free-first providers; no OpenCorporates; Pappers via REST, not its MCP.
+- Local single-user tool: stdio MCP, SQLite in `~/.lookthemup`, credentials from env. No servers, queues or containers.
