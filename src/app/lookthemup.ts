@@ -23,6 +23,9 @@ import { SuppressionList, type RemovalRequest } from '../suppression/index.js';
 import { clusterPeople, companyKey } from '../verification/clustering.js';
 import { verify, type BackgroundCriterion, type VerificationPage } from '../verification/verify.js';
 
+export { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS } from '../search/queries.js';
+export type { CliFlag } from '../search/filters.js';
+
 export const VerifySource = z.object({
   url: z.url(),
   sourceKind: SourceKind.default('other'),

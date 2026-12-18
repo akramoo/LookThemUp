@@ -145,9 +145,6 @@ export interface Provider {
   officersForCompanies?(companies: CompanyRef[], ctx: ProviderContext): Promise<OfficerRecord[]>;
 }
 
-/** Filters that narrow WHO is returned. A provider that cannot apply one of these is not used for discovery. */
-export const NARROWING_PEOPLE_FILTERS: PeopleFilter[] = ['company', 'registrationNumber', 'regions', 'departements', 'postalCodes', 'cities', 'industries', 'keywords', 'companySize'];
-
 export function unsupportedFilters<F extends string>(requested: F[], supported: F[]): F[] {
   return requested.filter((f) => !supported.includes(f));
 }

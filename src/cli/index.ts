@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { Command, Option } from 'commander';
 import { z } from 'zod';
-import type { LookThemUp } from '../app/lookthemup.js';
+import { COMPANY_SEARCH_FLAGS, PEOPLE_SEARCH_FLAGS, type CliFlag, type LookThemUp } from '../app/lookthemup.js';
 import { SourceKind, type Person, type ResultSet } from '../core/domain.js';
 import { LookThemUpError, toStructuredError } from '../core/errors.js';
 import { toCsv } from '../export/index.js';
@@ -22,6 +22,25 @@ const int = (v: string) => {
   if (!Number.isInteger(n) || n < 1) throw new LookThemUpError('INVALID_INPUT', `Expected a positive integer, got "${v}"`);
   return n;
 };
+/** A commander option for a search flag declared with the Search Filters (or the search controls). */
+function flagOption(f: CliFlag): Option {
+  const option = new Option(f.flags, f.description);
+  if (f.kind === 'list') option.argParser(collect);
+  if (f.kind === 'int') option.argParser(int);
+  if (f.choices) option.choices(f.choices);
+  return option;
+}
+
+/** The search input the given flags carry, keyed by the input names the declarations use. */
+function inputFromFlags<T>(flags: CliFlag[], opts: Record<string, unknown>): T {
+  const input: Record<string, unknown> = {};
+  for (const f of flags) {
+    const v = opts[new Option(f.flags).attributeName()];
+    if (v === undefined) continue;
+    input[f.input] = f.whenSet === undefined ? v : v ? f.whenSet : undefined;
+  }
+  return input as T;
+}
 const formatOption = () => new Option('-f, --format <format>', 'output format').choices(['table', 'json', 'csv']).default('table');
 
 export function buildProgram(getApp: () => LookThemUp, io: CliIO = { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }): Command {
@@ -43,88 +62,13 @@ export function buildProgram(getApp: () => LookThemUp, io: CliIO = { out: (s) =>
 
   // ---------- search ----------
   const search = program.command('search').description('Search people or companies');
-  const geo = (c: Command) =>
-    c
-      .option('-c, --country <country>', 'country: ISO code, name or group (repeatable, comma-separated)', collect)
-      .option('--region <region>', 'region, e.g. "Île-de-France" (repeatable)', collect)
-      .option('--departement <code>', 'French département code (repeatable)', collect)
-      .option('--postal-code <code>', 'postal code (repeatable)', collect)
-      .option('--city <city>', 'city name (repeatable; limited provider support)', collect)
-      .option('-i, --industry <industry>', 'industry term or NAF code (repeatable)', collect)
-      .option('-k, --keyword <keyword>', 'keyword in company names (repeatable)', collect)
-      .option('--size <band>', 'INSEE headcount band code')
-      .option('-p, --provider <id>', 'provider id (repeatable)', collect)
-      .option('-l, --limit <n>', 'max results', int)
-      .option('--page <n>', 'page number', int)
-      .addOption(formatOption());
-
-  geo(
-    search
-      .command('people')
-      .description('Search people by name, role, company, place and industry')
-      .option('-n, --name <name>', 'full name (Arabic script accepted)')
-      .option('--alt-name <name>', 'other sourced spelling (repeatable)', collect)
-      .option('-r, --role <role>', 'role: CEO, Founder, Managing Director, PDG, Gérant… (repeatable)', collect)
-      .option('--title <title>', 'job title')
-      .option('--company <company>', 'company name')
-      .option('--siren <siren>', 'company registration number')
-      .addOption(new Option('--status <status>', 'company status').choices(['active', 'ceased', 'any']))
-      .option('--all-appointments', 'include past appointments')
-      .addOption(new Option('--min-status <status>', 'minimum verification status').choices(['confirmed', 'corroborated', 'partially_verified', 'unverified']))
-      .option('--no-cross-reference', 'do not ask independent sources to corroborate'),
-  ).action(async (o) => {
-    const rs = await getApp().searchPeople({
-      name: o.name,
-      alternativeNames: o.altName,
-      roles: o.role,
-      title: o.title,
-      company: o.company,
-      registrationNumber: o.siren,
-      countries: o.country,
-      regions: o.region,
-      departements: o.departement,
-      postalCodes: o.postalCode,
-      cities: o.city,
-      industries: o.industry,
-      keywords: o.keyword,
-      companySize: o.size,
-      companyStatus: o.status,
-      currentOnly: o.allAppointments ? false : undefined,
-      providers: o.provider,
-      minimumStatus: o.minStatus,
-      crossReference: o.crossReference,
-      limit: o.limit,
-      page: o.page,
-    });
-    printRs(rs, o.format);
-  });
-
-  geo(
-    search
-      .command('companies')
-      .description('Search companies')
-      .option('-n, --name <name>', 'company name')
-      .option('--siren <siren>', 'registration number')
-      .addOption(new Option('--status <status>', 'company status').choices(['active', 'ceased', 'any'])),
-  ).action(async (o) => {
-    const rs = await getApp().searchCompanies({
-      name: o.name,
-      registrationNumber: o.siren,
-      countries: o.country,
-      regions: o.region,
-      departements: o.departement,
-      postalCodes: o.postalCode,
-      cities: o.city,
-      industries: o.industry,
-      keywords: o.keyword,
-      companySize: o.size,
-      status: o.status,
-      providers: o.provider,
-      limit: o.limit,
-      page: o.page,
-    });
-    printRs(rs, o.format);
-  });
+  const searchCommand = <T>(name: string, description: string, flags: CliFlag[], run: (input: T) => Promise<ResultSet>) => {
+    const command = search.command(name).description(description);
+    for (const f of flags) command.addOption(flagOption(f));
+    command.addOption(formatOption()).action(async (o) => printRs(await run(inputFromFlags<T>(flags, o)), o.format));
+  };
+  searchCommand('people', 'Search people by name, role, company, place and industry', PEOPLE_SEARCH_FLAGS, (i: Parameters<LookThemUp['searchPeople']>[0]) => getApp().searchPeople(i));
+  searchCommand('companies', 'Search companies', COMPANY_SEARCH_FLAGS, (i: Parameters<LookThemUp['searchCompanies']>[0]) => getApp().searchCompanies(i));
 
   // ---------- get ----------
   const get = program.command('get').description('Get one person or company');

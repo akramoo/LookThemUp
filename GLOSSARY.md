@@ -68,5 +68,9 @@ People who asked to be removed. They are deleted and never re-added by later run
 **Result Set**:
 The stored output of one search or Research Profile run, referenced by ID for export and verification.
 
+**Search Filter**:
+One criterion a search can carry (name, role, company, region, industry, size…), declared once in `src/search/filters.ts` with its input schema, normalisation, unknown-term warning and CLI flag. A Search Filter either narrows who is returned or only shapes it; a Provider that cannot apply a narrowing one is skipped and reported, never run unfiltered.
+_Avoid_: Option, parameter, query field
+
 **Industry Alias**:
 A user-facing industry term mapped to NACE/NAF codes, optionally with keywords where no code exists (e.g. "AI").

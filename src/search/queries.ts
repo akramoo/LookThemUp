@@ -1,52 +1,41 @@
 /** Search inputs shared by the CLI, the MCP server and Research Profiles. */
 import { z } from 'zod';
 import { VerificationStatus } from '../core/domain.js';
+import { COMPANY_FILTERS, PEOPLE_FILTERS, cliFlags, inputShape, list, type CliFlag } from './filters.js';
 
-const list = z.array(z.string().min(1)).max(50);
+/** Inputs that are not Search Filters: Provider choice, paging and result options. */
+const providers = list.optional().describe('Provider ids to use; default: all enabled providers covering the countries.');
+const limit = z.number().int().min(1).max(200).optional();
+const page = z.number().int().min(1).max(100).optional();
+
+const PAGING_FLAGS: CliFlag[] = [
+  { input: 'providers', flags: '-p, --provider <id>', description: 'provider id (repeatable)', kind: 'list' },
+  { input: 'limit', flags: '-l, --limit <n>', description: 'max results', kind: 'int' },
+  { input: 'page', flags: '--page <n>', description: 'page number', kind: 'int' },
+];
 
 export const PeopleQueryInput = z.object({
-  name: z.string().min(2).optional().describe('Full name of a person. Arabic script is accepted and transliterated for registry search.'),
-  alternativeNames: list.optional().describe('Other known spellings to search as well (sourced spellings only).'),
-  roles: list.optional().describe('Professional roles, e.g. CEO, Founder, Managing Director, PDG, Gérant, مؤسس.'),
-  title: z.string().optional().describe('Job title; treated like a role term.'),
-  company: z.string().optional().describe('Company name.'),
-  registrationNumber: z.string().optional().describe('Company registration number (SIREN in France).'),
-  countries: list.optional().describe('Countries: ISO codes (FR), names (France, Algérie, السعودية) or groups (maghreb, gcc, mena, or configured geoGroups).'),
-  regions: list.optional().describe('Regions, e.g. Île-de-France or INSEE region code 11.'),
-  departements: list.optional().describe('French département codes, e.g. 75, 92.'),
-  postalCodes: list.optional(),
-  cities: list.optional().describe('City names (only some providers support this; use postalCodes in France).'),
-  industries: list.optional().describe('Industry terms (software, AI, telecommunications…) or NAF codes like 62.01Z.'),
-  keywords: list.optional().describe('Free-text keywords matched against company names.'),
-  companyStatus: z.enum(['active', 'ceased', 'any']).optional(),
-  currentOnly: z.boolean().optional().describe('Only current appointments (default true).'),
-  companySize: z.string().optional().describe('INSEE headcount band code (tranche_effectif_salarie), e.g. 12, 21, 22.'),
-  providers: list.optional().describe('Provider ids to use; default: all enabled providers covering the countries.'),
+  ...inputShape(PEOPLE_FILTERS),
+  providers,
   crossReference: z.boolean().optional().describe('Ask independent sources (e.g. Wikidata) about the companies found, to corroborate appointments (default true).'),
   minimumStatus: VerificationStatus.optional().describe('Leave out people whose best appointment is below this Verification Status.'),
-  limit: z.number().int().min(1).max(200).optional(),
-  page: z.number().int().min(1).max(100).optional(),
+  limit,
+  page,
   language: z.enum(['fr', 'en', 'ar']).optional().describe('Language of the request (labels); does not restrict results.'),
 });
 export type PeopleQueryInput = z.infer<typeof PeopleQueryInput>;
 
-export const CompanyQueryInput = z.object({
-  name: z.string().min(2).optional(),
-  registrationNumber: z.string().optional(),
-  countries: list.optional(),
-  regions: list.optional(),
-  departements: list.optional(),
-  postalCodes: list.optional(),
-  cities: list.optional(),
-  industries: list.optional(),
-  keywords: list.optional(),
-  status: z.enum(['active', 'ceased', 'any']).optional(),
-  companySize: z.string().optional(),
-  providers: list.optional(),
-  limit: z.number().int().min(1).max(200).optional(),
-  page: z.number().int().min(1).max(100).optional(),
-});
+export const CompanyQueryInput = z.object({ ...inputShape(COMPANY_FILTERS), providers, limit, page });
 export type CompanyQueryInput = z.infer<typeof CompanyQueryInput>;
+
+/** CLI flags of each search, derived from the Search Filter declarations and the controls above. */
+export const PEOPLE_SEARCH_FLAGS: CliFlag[] = [
+  ...cliFlags(PEOPLE_FILTERS),
+  { input: 'minimumStatus', flags: '--min-status <status>', description: 'minimum verification status', choices: VerificationStatus.options },
+  { input: 'crossReference', flags: '--no-cross-reference', description: 'do not ask independent sources to corroborate', kind: 'flag' },
+  ...PAGING_FLAGS,
+];
+export const COMPANY_SEARCH_FLAGS: CliFlag[] = [...cliFlags(COMPANY_FILTERS), ...PAGING_FLAGS];
 
 export const PersonRefFields = z.object({
     resultSetId: z.string().optional().describe('Result Set containing the person (from a previous search).'),
