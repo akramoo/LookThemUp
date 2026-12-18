@@ -20,7 +20,9 @@
     "start": "node dist/bin.js",
     "lint": "oxlint",
     "check:dead": "knip",
-    "check:dupes": "jscpd"
+    "check:dupes": "jscpd",
+    "prepare": "simple-git-hooks",
+    "check": "pnpm typecheck && pnpm lint && pnpm check:dead && pnpm check:dupes && pnpm test"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -44,7 +46,9 @@
     "@types/node": "^26.6.12",
     "jscpd": "^5.4.4",
     "knip": "^6.56.2",
+    "lint-staged": "^17.7.0",
     "oxlint": "^1.98.0",
+    "simple-git-hooks": "^2.14.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
@@ -56,5 +60,11 @@
     ".claude/skills",
     "README.md",
     "docs"
-  ]
+  ],
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged && pnpm typecheck"
+  },
+  "lint-staged": {
+    "*.ts": "oxlint"
+  }
 }
