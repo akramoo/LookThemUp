@@ -1,0 +1,8 @@
+{
+  "path": ["src"],
+  "minTokens": 40,
+  "threshold": 3,
+  "reporters": ["console"],
+  "ignore": ["**/*.test.ts"],
+  "gitignore": true
+}
