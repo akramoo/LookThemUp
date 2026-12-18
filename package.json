@@ -1,0 +1,54 @@
+{
+  "name": "lookthemup",
+  "version": "0.1.0",
+  "description": "Modular people discovery and professional intelligence from official registries and public sources, via CLI and MCP.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "lookthemup": "./dist/bin.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx src/bin.ts",
+    "mcp": "tsx src/mcp/main.ts",
+    "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/bin.js"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "better-sqlite3": "^13.2.0",
+    "cheerio": "^1.2.0",
+    "commander": "^15.1.0",
+    "pino": "^10.4.0",
+    "robots-parser": "^3.1.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "files": [
+    "dist",
+    "data",
+    "profiles",
+    ".claude/skills",
+    "README.md",
+    "docs"
+  ]
+}
