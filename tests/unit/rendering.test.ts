@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Appointment, Company, OfficerRecord, Person, ProviderReport, ResultSet } from '../../src/core/domain.js';
-import { renderCompanyProfile, renderPerson, renderPersonProfile, renderReports, renderResultSet, renderVerification } from '../../src/rendering/index.js';
+import {
+  renderCompanyProfile,
+  renderCoverage,
+  renderPerson,
+  renderPersonProfile,
+  renderProfileList,
+  renderProviderStatuses,
+  renderReports,
+  renderResultSet,
+  renderStoredResultSets,
+  renderVerification,
+} from '../../src/rendering/index.js';
 
 const source = { provider: 'recherche-entreprises', lineage: 'fr-registry', sourceUrl: 'https://registry.test/1', retrievedAt: '2025-03-01T10:00:00Z' };
 
@@ -249,5 +260,42 @@ describe('renderVerification', () => {
     expect(text).toBe(
       [renderPerson(person()).trimEnd(), '! A page could not be read.', 'Not linked (same/similar name elsewhere):', '  - Ada Example: Gérant @ ELSEWHERE [recherche-entreprises]', ''].join('\n'),
     );
+  });
+});
+
+describe('tables', () => {
+  it('renders provider connection checks with their hint and latency', () => {
+    expect(
+      renderProviderStatuses([
+        { provider: 'recherche-entreprises', integrationStatus: 'live-tested', enabled: true, ok: true, status: 'ok', message: 'Reachable', latencyMs: 42 },
+        { provider: 'inpi', integrationStatus: 'documentation-verified', enabled: true, ok: false, status: 'not_configured', message: 'No credentials', hint: 'Set INPI_USERNAME' },
+      ] as Parameters<typeof renderProviderStatuses>[0]),
+    ).toBe('✓ recherche-entreprises: ok — Reachable (42 ms)\n✗ inpi: not_configured — No credentials\n    hint: Set INPI_USERNAME\n');
+  });
+
+  it('renders the coverage of a country, or says no provider covers it', () => {
+    const covered = { country: 'FR', providers: [{ id: 'inpi', coverage: 'national', integrationStatus: 'documentation-verified', configured: false, supportedFilters: { people: ['name'] }, dataFields: ['role', 'dates'] }] };
+    const uncovered = { country: 'DZ', providers: [], note: 'No national registry adapter for this country yet.' };
+    expect(renderCoverage([covered, uncovered] as unknown as Parameters<typeof renderCoverage>[0])).toBe(
+      ['FR:', '  - inpi (national; documentation-verified; not configured)', '    people filters: name', '    fields: role, dates', 'DZ:', '  no provider', '  note: No national registry adapter for this country yet.', ''].join('\n'),
+    );
+  });
+
+  it('renders Research Profiles, flagging an invalid one with its error', () => {
+    expect(
+      renderProfileList([
+        { name: 'tech-ceos', path: '/p/tech-ceos.yaml', description: 'Tech CEOs', valid: true },
+        { name: 'broken', path: '/p/broken.yaml', valid: false, error: 'name: required' },
+      ]),
+    ).toBe(['  tech-ceos  Tech CEOs', '    /p/tech-ceos.yaml', '! broken  ', '    /p/broken.yaml', '    name: required', ''].join('\n'));
+  });
+
+  it('renders stored Result Sets with their counts and expiry day', () => {
+    expect(
+      renderStoredResultSets([
+        { id: 'rs_1', kind: 'profile', profile: 'tech-ceos', createdAt: '2025-03-01T10:00:00Z', expiresAt: '2025-04-01T10:00:00Z', people: 3, companies: 0 },
+        { id: 'rs_2', kind: 'companies', createdAt: '2025-03-02T10:00:00Z', expiresAt: '2025-04-02T10:00:00Z', people: 0, companies: 2 },
+      ]),
+    ).toBe('rs_1  profile (tech-ceos)  3 people, 0 companies  2025-03-01T10:00:00Z  expires 2025-04-01\nrs_2  companies  0 people, 2 companies  2025-03-02T10:00:00Z  expires 2025-04-02\n');
   });
 });
