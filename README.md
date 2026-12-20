@@ -1,5 +1,8 @@
 # LookThemUp
 
+[![CI](https://github.com/akramoo/LookThemUp/actions/workflows/ci.yml/badge.svg)](https://github.com/akramoo/LookThemUp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 LookThemUp finds people in professional roles (CEOs, founders, managing directors, board members) in official business registries and public sources. You can use it from the command line, or from an AI agent through its MCP server. Every fact it returns says where it came from and how well it is verified.
 
 Its first research profile lists **Arab CEOs, founders and executives in France**, so that Arab students and professionals in France can find role models and contacts. The engine itself is general: any role, any industry, any country a provider covers.
@@ -87,3 +90,13 @@ Details, pricing and limits: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 pnpm test        # unit + integration, fully mocked, no keys needed
 pnpm test:live   # hits the real public APIs (Recherche d'entreprises, Wikidata; INPI if configured)
 ```
+
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Samir Akram OUNIS.
+
+The licence covers the code. Data returned by providers keeps its own licence (see [Privacy and data usage](docs/PRIVACY_AND_DATA_USAGE.md)), and whoever runs LookThemUp is responsible for using that data lawfully.
