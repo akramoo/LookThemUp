@@ -4,6 +4,21 @@
   "description": "Modular people discovery and professional intelligence from official registries and public sources, via CLI and MCP.",
   "type": "module",
   "license": "MIT",
+  "author": "Samir Akram OUNIS (https://akramounis.com)",
+  "homepage": "https://github.com/akramoo/LookThemUp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akramoo/LookThemUp.git"
+  },
+  "bugs": "https://github.com/akramoo/LookThemUp/issues",
+  "keywords": [
+    "people-search",
+    "business-registry",
+    "osint",
+    "mcp",
+    "cli",
+    "france"
+  ],
   "bin": {
     "lookthemup": "./dist/bin.js"
   },
