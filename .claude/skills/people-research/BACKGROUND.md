@@ -10,7 +10,7 @@ Ethnic and cultural background is special-category data. LookThemUp records a Ba
    - "réseau entrepreneurs maghrébins France membres"
    - "رائد أعمال عربي فرنسا شركة"
 
-   Read each page. Keep a candidate only when the page itself has the person stating their background, or listing their membership. A name, nationality, birthplace or photo gives no information about background, so it never qualifies. Done when you have candidates, each with the URL of the page where they self-identify.
+   Retrieve and read each page as in [RETRIEVAL.md](RETRIEVAL.md); a page you could not retrieve leaves its candidate a lead. Keep a candidate only when the page itself has the person stating their background, or listing their membership. A name, nationality, birthplace or photo gives no information about background, so it never qualifies. Done when you have candidates, each with the URL of the page where they self-identify.
 2. **Run.** Call `run_research_profile` with the background profile (e.g. `arab-business-leaders-france`) and pass `candidates`:
    - `name`, plus `company` and `role` if the page gives them
    - `sourceUrl`

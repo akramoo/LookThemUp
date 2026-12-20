@@ -27,7 +27,7 @@ Tools are named as in the MCP server (`search_people`, `verify_person`…). [TOO
 
    Done when you can say which sources answered, which did not, and why.
 4. **Background criterion.** If the brief includes someone's ethnic or cultural background, follow [BACKGROUND.md](BACKGROUND.md) before going further.
-5. **Verify.** For each person you will present, find public pages yourself (company site "team" or "about" pages, reputable press, the person's own bio), then call `verify_person` with those URLs and an honest `sourceKind`. Use `get_professional_history` when past roles matter. Done when every person you present has been through `verify_person`, or is explicitly marked as not verified.
+5. **Verify.** For each person you will present, find public pages yourself (company site "team" or "about" pages, reputable press, the person's own bio) and retrieve them as in [RETRIEVAL.md](RETRIEVAL.md), then call `verify_person` with those URLs and an honest `sourceKind`. Use `get_professional_history` when past roles matter. Done when every person you present has been through `verify_person`, or is explicitly marked as not verified, and every URL you cite has a row in the retrieval log.
 6. **Report.** Write the report as in "Reporting" below. Done when every stated fact carries a source URL and a Verification Status, and every gap, conflict and candidate match from the results appears in the report.
 
 ## How to read results
@@ -52,7 +52,7 @@ Group people by Verification Status, strongest first. For each person, give:
 - name as sourced
 - role and company, with registration number
 - status and its reason
-- source URLs with retrieval dates
+- source URLs with retrieval dates and retrieval status
 - candidate matches, conflicts and open questions
 
 Use calibrated wording:
@@ -64,6 +64,7 @@ Use calibrated wording:
 End with:
 
 - what was not searched, and why: coverage, failed providers, ignored filters
+- the retrieval log ([RETRIEVAL.md](RETRIEVAL.md))
 - the Result Set id, and the `export_search_results` call for a CSV/JSON with full provenance
 
 Keep only professional facts: roles, companies, public professional bios. Each Result Set is kept for a limited time. If a person asks to be removed, use `forget_person`.
