@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a feature, a provider or a country
+labels: [enhancement, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like LookThemUp to do?
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Data source
+      description: For a new provider, link its API documentation, terms of use and licence.

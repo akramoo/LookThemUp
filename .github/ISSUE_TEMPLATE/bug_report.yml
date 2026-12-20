@@ -1,0 +1,26 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: Don't paste search results, exports or logs that name real people. Replace names and registration numbers with fictional ones.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The command or MCP tool call you ran.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit, Node.js version and operating system
+    validations:
+      required: true
